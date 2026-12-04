@@ -12,6 +12,16 @@ einem Ultimate 64, einem C64 Ultimate, einem 1541 Ultimate II+ oder auf BMC64 (R
 Die Oberfläche gibt es auf Deutsch und Englisch (nach Systemsprache, umschaltbar in den Einstellungen),
 eine Anleitung ist eingebaut (Knopf „?“ oder F1).
 
+## Funktioniert mit
+
+Breadbin ist mit diesen Projekten geprüft:
+
+- [Ultimate 64](https://ultimate64.com/) Elite I und Elite II sowie der C64 Ultimate (Gideon's Logic)
+- [BMC64](https://github.com/randyrossi/bmc64) auf einem Raspberry Pi 3B+ (BMC64 5.5.2 und 5.6.0) – Breadbin steht
+  bei BMC64 unter den [Community Projects](https://github.com/randyrossi/bmc64/blob/master/docs/COMMUNITY_PROJECTS.md#game-libraries-and-launchers)
+- [BMX](https://baremetalx.de) auf einem Raspberry Pi 4/5 (vom BMX-Entwickler geprüft) und einem Pi 400
+- [VICE](https://vice-emu.sourceforge.io/) zum Starten der Spiele auf dem Rechner
+
 ## Funktionen
 
 **Sammlung erfassen**
@@ -101,7 +111,7 @@ ersten Start:
   D81, G64 und CRT, Diskwechsel, Bildschirmfotos, Scan des USB-Sticks
 - Ultimate 64 Elite I (Firmware 3.15a): Start von PRG, D64, D71, D81, G64 und CRT
 - macOS, Windows und Linux (AppImage unter Fedora)
-- BMC64 5.5.2 auf einem Raspberry Pi 3B+ (Ethernet): Netzsuche, Scan eines Ordners auf dem Pi, Hochladen und Starten
+- BMC64 5.5.2 und 5.6.0 auf einem Raspberry Pi 3B+ (Ethernet): Netzsuche, Scan eines Ordners auf dem Pi, Hochladen und Starten
   von PRG, D64, CRT und TAP, Spielstände, Kopieren
 - BMX auf Raspberry Pi 4/5: vom BMX-Entwickler unter Linux geprüft (Netzsuche, Start von PRG, D64, G64, TAP und CRT samt
   EasyFlash, Diskwechsel, Bildschirmfotos)

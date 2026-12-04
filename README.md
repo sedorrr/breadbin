@@ -12,6 +12,16 @@ a C64 Ultimate, a 1541 Ultimate II+ or BMC64 on a Raspberry Pi.
 The app speaks English and German (following the system language, switchable in the settings) and
 has a built-in manual (“?” button or F1).
 
+## Works with
+
+Breadbin has been tested with these projects:
+
+- [Ultimate 64](https://ultimate64.com/) Elite I and Elite II, and the C64 Ultimate (Gideon's Logic)
+- [BMC64](https://github.com/randyrossi/bmc64) on a Raspberry Pi 3B+ (BMC64 5.5.2 and 5.6.0) – Breadbin is listed
+  among BMC64's [community projects](https://github.com/randyrossi/bmc64/blob/master/docs/COMMUNITY_PROJECTS.md#game-libraries-and-launchers)
+- [BMX](https://baremetalx.de) on a Raspberry Pi 4/5 (tested by the BMX developer) and a Pi 400
+- [VICE](https://vice-emu.sourceforge.io/) for launching games on your computer
+
 ## Features
 
 **Catalog**
@@ -98,7 +108,7 @@ Breadbin is not signed with a paid certificate, so the systems warn on the first
   D71, D81, G64 and CRT, disk swap, screenshots, scanning the USB stick
 - Ultimate 64 Elite I (firmware 3.15a): starting PRG, D64, D71, D81, G64 and CRT
 - macOS, Windows and Linux (AppImage on Fedora)
-- BMC64 5.5.2 on a Raspberry Pi 3B+ (Ethernet): network search, scanning a folder on the Pi, uploading and starting
+- BMC64 5.5.2 and 5.6.0 on a Raspberry Pi 3B+ (Ethernet): network search, scanning a folder on the Pi, uploading and starting
   PRG, D64, CRT and TAP, saved games, copying
 - BMX on Raspberry Pi 4/5: tested by the BMX developer under Linux (network search, starting PRG, D64, G64, TAP and CRT
   incl. EasyFlash, disk swap, screenshots)

@@ -124,6 +124,7 @@
   .d { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; min-width: 0; }
   .d h3 { margin: 0 0 4px; font-size: 17px; } .d p { margin: 0; font-size: 14.5px; color: var(--muted); }
   .badge { display: inline-block; margin-top: 10px; font-size: 12px; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, #2f8a46 20%, transparent); color: #2f8a46; font-weight: 600; }
+  .works { margin: 20px 0 0; font-size: 14.5px; color: var(--muted); }
   .badge.open { background: color-mix(in srgb, #b07a12 22%, transparent); color: #b07a12; }
   @media (prefers-color-scheme: dark) { .badge { color: #7be08f; } .badge.open { color: #f0c46a; } }
 
@@ -252,6 +253,7 @@
     <div class="d reveal"><h3>TeensyROM</h3><p data-t="d7">Starten über das Netz, nach der Protokoll-Doku gebaut; wir suchen Testerinnen und Tester.</p><span class="badge open" data-t="open">ungetestet</span></div>
     <div class="d reveal"><h3>VICE · Denise</h3><p data-t="d8">Ohne Gerät am Rechner spielen; bei VICE mit Diskwechsel und Bildschirmfoto.</p><span class="badge" data-t="ok">geprüft</span></div>
   </div>
+  <p class="works reveal" data-t="works">Funktioniert mit: <a href="https://ultimate64.com/">Ultimate 64 / C64 Ultimate</a> · <a href="https://github.com/randyrossi/bmc64">BMC64</a> (Breadbin steht dort unter den <a href="https://github.com/randyrossi/bmc64/blob/master/docs/COMMUNITY_PROJECTS.md#game-libraries-and-launchers">Community Projects</a>) · <a href="https://baremetalx.de">BMX</a> · <a href="https://vice-emu.sourceforge.io/">VICE</a></p>
 </div></section>
 
 <section class="alt" id="gemeinschaft"><div class="wrap community">
@@ -312,6 +314,7 @@ const EN = {
   "d-h": "Breadbin controls these devices directly", "d-sub": "Launch, swap disks, take screenshots – with one click from your collection. Without a device everything else works just the same, and games start in an emulator.", d1: "Launch, screenshot, read the stick, wake over Wi-Fi.", d2: "All formats except tape, screenshot over Ethernet.",
   d3: "Launch, disk swap, screenshot.", d4: "Same route via REST and FTP; we are looking for testers.", ok: "tested", open: "untested",
   d5: "Upload and start all formats including tape, read folders on the Pi.", d6: "Start all formats including tape, disk swap, screenshot.",
+  works: 'Works with: <a href="https://ultimate64.com/">Ultimate 64 / C64 Ultimate</a> · <a href="https://github.com/randyrossi/bmc64">BMC64</a> (Breadbin is listed among its <a href="https://github.com/randyrossi/bmc64/blob/master/docs/COMMUNITY_PROJECTS.md#game-libraries-and-launchers">community projects</a>) · <a href="https://baremetalx.de">BMX</a> · <a href="https://vice-emu.sourceforge.io/">VICE</a>',
   d7: "Start over the network, built from the protocol documentation; we are looking for testers.", d8: "Play on your computer without a device; disk swap and screenshot with VICE.",
   "c-h": "A database everyone feeds", "c-sub": "Write a description, take a screenshot, click “Submit contribution”. After a short review every Breadbin user has your details – free under CC BY-SA 4.0, no account.",
   "c-btn": "Statistics and search", c1: "entries", c2: "updated",

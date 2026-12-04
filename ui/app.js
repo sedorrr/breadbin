@@ -442,6 +442,7 @@ $("#btn-community-submit").addEventListener("click", async () => {
     $("#submit-send").disabled = !submitCounts.pending;
     $("#submit-close").textContent = t("Abbrechen");
     $("#submit-dialog").showModal();
+    invoke("submission_status", { force: false }).then(showSubmitHistory).catch((e) => console.warn("Stand der Einsendungen:", e));
   } catch (e) {
     showError(e);
   }
@@ -531,6 +532,56 @@ async function sendSubmission(skip) {
     $("#submit-send").disabled = false;
     $("#submit-skip").disabled = false;
   }
+}
+
+// Rückmeldung zu eingesandten Beiträgen (Stand und Nachricht der Prüfenden, status.php auf dem Annahme-Server).
+function submissionLine(s) {
+  const when = new Date(s.sent_at * 1000).toLocaleDateString(LOCALE);
+  let st;
+  switch (s.status) {
+    case "angenommen":
+      st = s.accepted != null && s.accepted < s.games
+        ? t("angenommen: {a} von {n} Spielen übernommen", { a: nf(s.accepted), n: nf(s.games) })
+        : t("angenommen");
+      st += " – " + (s.in_db ? t("in den Gemeinschaftsdaten") : t("kommt mit dem nächsten Stand der Gemeinschaftsdaten"));
+      break;
+    case "abgelehnt": st = t("abgelehnt"); break;
+    case "unbekannt": st = t("auf dem Server nicht gefunden"); break;
+    default: st = t("wartet auf Prüfung");
+  }
+  return s.games === 1
+    ? t("Nr. {id} vom {date} (1 Spiel): {stand}", { id: s.id, date: when, stand: st })
+    : t("Nr. {id} vom {date} ({n} Spiele): {stand}", { id: s.id, date: when, n: nf(s.games), stand: st });
+}
+function showSubmitHistory(list) {
+  const box = $("#submit-history");
+  box.hidden = !list.length;
+  if (!list.length) return;
+  const offen = list.filter((s) => s.status === "neu").length;
+  $("#submit-history-sum").textContent = offen ? t("({n} warten auf Prüfung)", { n: nf(offen) }) : `(${nf(list.length)})`;
+  $("#submit-history-list").innerHTML = list.slice(0, 50).map((s) =>
+    `<li class="${esc(s.status)}">${esc(submissionLine(s))}${s.message ? `<span class="msg">${t("Nachricht der Prüfenden:")} ${esc(s.message)}</span>` : ""}</li>`).join("");
+}
+$("#submit-history-check").addEventListener("click", async (ev) => {
+  const btn = ev.currentTarget;
+  btn.disabled = true;
+  try {
+    showSubmitHistory(await invoke("submission_status", { force: true }));
+    await invoke("submissions_seen");
+  } catch (e) {
+    showError(e);
+  } finally {
+    btn.disabled = false;
+  }
+});
+// Beim Start: neue Entscheidungen einmal melden.
+async function checkSubmissionDecisions() {
+  const list = await invoke("submission_status", { force: false });
+  const neu = list.filter((s) => !s.seen && (s.status === "angenommen" || s.status === "abgelehnt"));
+  if (!neu.length) return;
+  const text = neu.map((s) => submissionLine(s) + (s.message ? "\n" + t("Nachricht der Prüfenden:") + " " + s.message : "")).join("\n\n");
+  await invoke("plugin:dialog|message", { message: text, title: t("Rückmeldung zu deinen Einsendungen"), kind: "info" });
+  await invoke("submissions_seen");
 }
 
 // Übersichtsseite (Statistik und Suche) liegt neben der Austauschdatei: Adresse ohne Dateinamen.
@@ -1486,6 +1537,22 @@ $("#propose-form").addEventListener("submit", async (ev) => {
 $("#propose-close").addEventListener("click", () => $("#propose-dialog").close());
 
 // ---------------------------------------------------------------- Eigene Angaben
+
+// Vorschläge im Genre-Feld der eigenen Angaben: die feste Genre-Liste (Schlüssel von GENRE_EN), jeweils für
+// das zuletzt getippte Genre nach dem letzten Komma. Fremde Namen wie „Puzzler“ bildet der Kern beim Speichern ab.
+function updateOwnGenreList() {
+  const combos = ["Action / Abenteuer", "Action / Labyrinth", "Action / Breakout Spiele", "Abenteuer / Grafik",
+    "Abenteuer / Text", "Plattform / Jump 'n' Run", "Shoot'em Up / Horizontal", "Shoot'em Up / Vertikal"];
+  const input = $("#own-genres"), list = $("#own-genre-list");
+  if (!input || !list) return;
+  const v = input.value, cut = v.lastIndexOf(",");
+  const prefix = cut < 0 ? "" : v.slice(0, cut + 1).replace(/\s*$/, " ");
+  const done = new Set(v.slice(0, cut < 0 ? 0 : cut).split(",").map((g) => g.trim().toLowerCase()));
+  const all = [...Object.keys(GENRE_EN), ...combos].filter((g) => !done.has(g.toLowerCase()));
+  list.innerHTML = all.map((g) => `<option value="${esc(prefix + g)}" label="${esc(tGenres(g))}"></option>`).join("");
+}
+document.addEventListener("input", (ev) => { if (ev.target?.id === "own-genres") updateOwnGenreList(); });
+document.addEventListener("focusin", (ev) => { if (ev.target?.id === "own-genres") updateOwnGenreList(); });
 
 const OWN_FIELDS = ["title", "year", "publisher", "developer", "genres", "players", "synopsis", "synopsis_en",
   "kind", "group", "party", "place"];
@@ -2869,7 +2936,7 @@ async function renderMine(box, sha1s) {
   if (selectedSha1 !== sha1s[0]) return;
   const cur = { ...note };
   box.innerHTML = `
-    <h4>${t("Für mich")}</h4>
+    <h4>${t("Für mich")} <span class="meta">${t("– nur auf diesem Rechner, wird nie eingesandt")}</span></h4>
     <div class="mine-row">
       <span class="stars" role="group" aria-label="${t("Eigene Bewertung")}">${[1, 2, 3, 4, 5].map((n) =>
         `<button type="button" class="star-rate ${n <= cur.rating ? "on" : ""}" data-rate="${n}" title="${t("{n} von 5", { n })}">★</button>`).join("")}</span>
@@ -3009,6 +3076,11 @@ async function backgroundChecks() {
     }
   } catch (e) {
     console.warn("Gemeinschaftsdaten:", e);
+  }
+  try {
+    await checkSubmissionDecisions();
+  } catch (e) {
+    console.warn("Stand der Einsendungen:", e);
   }
 }
 

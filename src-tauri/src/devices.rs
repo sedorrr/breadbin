@@ -507,14 +507,7 @@ pub async fn relocate_device(app: AppHandle, id: i64) -> CmdResult<Option<String
             "Breadbin cannot search the network for a TeensyROM. Please enter the new address under “Edit”."
         ));
     }
-    if dev.unique_id.is_empty() && dev.mac.is_empty() && dev.wifi_mac.is_empty() {
-        return Err(tr!(
-            "Breadbin kennt Kennung und MAC dieses Geräts noch nicht (es war seit dem Update nicht erreichbar). \
-             Neue Adresse bitte unter „Bearbeiten“ eintragen.",
-            "Breadbin does not know this device's ID and MAC yet (it has not been reachable since the update). \
-             Please enter the new address under “Edit”."
-        ));
-    }
+    let unknown = dev.unique_id.is_empty() && dev.mac.is_empty() && dev.wifi_mac.is_empty();
     tauri::async_runtime::spawn_blocking(move || {
         let found = power::discover_cached(Duration::from_secs(5)).map_err(err)?;
         if found
@@ -523,9 +516,26 @@ pub async fn relocate_device(app: AppHandle, id: i64) -> CmdResult<Option<String
         {
             return Ok(Some(dev.host.clone()));
         }
-        match launch::find_moved(&dev, &found) {
+        let new_host = if unknown {
+            let known =
+                launch::list_devices(&app.state::<AppState>().conn.lock().unwrap()).map_err(err)?;
+            launch::find_moved_by_kind(&dev, &found, &known)
+        } else {
+            launch::find_moved(&dev, &found)
+        };
+        match new_host {
             Some(new_host) => {
                 move_to(&app, &dev, &new_host)?;
+                // Kennung und MAC aus der Suche gleich merken, damit das nächste Wiederfinden nicht raten muss.
+                if let Some(f) = found.iter().find(|f| f.host.trim() == new_host) {
+                    let state = app.state::<AppState>();
+                    let _ = launch::remember_identity(
+                        &state.conn.lock().unwrap(),
+                        dev.id,
+                        &f.unique_id,
+                        &f.mac,
+                    );
+                }
                 Ok(Some(new_host))
             }
             None => Ok(None),

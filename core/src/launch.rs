@@ -191,6 +191,29 @@ pub fn find_moved(dev: &Device, found: &[crate::power::Found]) -> Option<String>
         .map(|f| f.host.trim().to_string())
 }
 
+/// Rückfall für Geräte ohne gemerkte Kennung und MAC (z. B. BMX/BMC64, die seit dem Eintragen nie erreichbar waren,
+/// oder deren MAC der ARP-Speicher nicht lieferte): Gibt es im Netz genau ein Gerät derselben Art, das unter keiner
+/// eingetragenen Adresse steht, ist es das gesuchte. Bei mehreren Kandidaten wird nicht geraten.
+pub fn find_moved_by_kind(
+    dev: &Device,
+    found: &[crate::power::Found],
+    known: &[Device],
+) -> Option<String> {
+    let registered = |h: &str| known.iter().any(|d| d.id != dev.id && d.host.trim() == h);
+    let mut hits = found
+        .iter()
+        .filter(|f| remote::kind_of(&f.kind) == remote::kind_of(&dev.kind))
+        .filter(|f| f.host.trim() != dev.host.trim())
+        .filter(|f| {
+            !registered(f.host.trim()) && !f.other_hosts.iter().any(|h| registered(h.trim()))
+        });
+    let first = hits.next()?;
+    if hits.next().is_some() {
+        return None;
+    }
+    Some(first.host.trim().to_string())
+}
+
 /// Gerät auf eine neue Adresse umziehen – samt der Ordner, die auf ihm als Quelle gescannt wurden
 /// (die Dateipfade darin sind relativ und bleiben). Gibt die Zahl der umgezogenen Quellen zurück.
 pub fn move_device(conn: &Connection, dev: &Device, new_host: &str) -> Result<usize> {
@@ -2184,6 +2207,30 @@ mod tests {
         f.wifi_mac = "98:88:E0:06:F6:78".into();
         let d = dev("192.0.2.10", remote::ULTIMATE, "", "", "98:88:E0:06:F6:78");
         assert_eq!(find_moved(&d, &[f]).as_deref(), Some("192.0.2.50"));
+    }
+
+    #[test]
+    fn geraet_ohne_kennung_ueber_die_art_wiederfinden() {
+        let list = vec![
+            found("192.0.2.30", remote::BMX, "", ""),
+            found("192.0.2.31", remote::BMC64, "", ""),
+            found("192.0.2.20", remote::ULTIMATE, "ABC123", ""),
+        ];
+        let d = dev("192.0.2.11", remote::BMX, "", "", "");
+        let mut other = dev("192.0.2.31", remote::BMC64, "", "", "");
+        other.id = 2;
+        // Genau ein nicht eingetragener BMX im Netz.
+        assert_eq!(
+            find_moved_by_kind(&d, &list, &[d.clone(), other.clone()]).as_deref(),
+            Some("192.0.2.30")
+        );
+        // Der einzige BMC64 ist schon unter seiner Adresse eingetragen: kein Treffer.
+        let b = dev("192.0.2.12", remote::BMC64, "", "", "");
+        assert_eq!(find_moved_by_kind(&b, &list, &[b.clone(), other]), None);
+        // Zwei BMX im Netz: nicht raten.
+        let mut two = list.clone();
+        two.push(found("192.0.2.32", remote::BMX, "", ""));
+        assert_eq!(find_moved_by_kind(&d, &two, std::slice::from_ref(&d)), None);
     }
 
     #[test]

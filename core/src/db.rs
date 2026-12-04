@@ -106,6 +106,22 @@ CREATE TABLE IF NOT EXISTS notes(
 CREATE TABLE IF NOT EXISTS ungrouped(sha1 TEXT PRIMARY KEY);
 -- Was zuletzt an die Gemeinschaftsdatenbank eingesandt wurde: Fingerabdruck aus Angaben und Bildern.
 CREATE TABLE IF NOT EXISTS submitted(sha1 TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, at INTEGER NOT NULL);
+-- Eingesandte Beiträge mit Abrufschlüssel und zuletzt abgefragtem Stand (Rückmeldung der Prüfenden).
+CREATE TABLE IF NOT EXISTS submissions(
+    url        TEXT NOT NULL,            -- Adresse, an die eingesandt wurde
+    id         INTEGER NOT NULL,         -- Nummer des Beitrags auf dem Server
+    key        TEXT NOT NULL,            -- Abrufschlüssel für status.php
+    sent_at    INTEGER NOT NULL,
+    games      INTEGER NOT NULL,
+    status     TEXT NOT NULL DEFAULT 'neu', -- neu | angenommen | abgelehnt | unbekannt
+    accepted   INTEGER,                  -- übernommene Spiele (bei angenommen)
+    message    TEXT NOT NULL DEFAULT '', -- Nachricht der Prüfenden
+    decided    TEXT NOT NULL DEFAULT '',
+    in_db      INTEGER NOT NULL DEFAULT 0, -- in den Gemeinschaftsdaten angekommen
+    seen       INTEGER NOT NULL DEFAULT 1, -- Entscheidung schon gemeldet
+    checked_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(url, id)
+);
 -- An ScreenScraper geschickte Vorschläge mit Antwort.
 CREATE TABLE IF NOT EXISTS proposals(
     id       INTEGER PRIMARY KEY,

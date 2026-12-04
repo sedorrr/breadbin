@@ -225,7 +225,7 @@ pub fn shareable(conn: &Connection) -> Result<Vec<Shareable>> {
                 year: opt(r.get(6)?),
                 publisher: opt(r.get(7)?),
                 developer: opt(r.get(8)?),
-                genres: opt(r.get(9)?)
+                genres: crate::metadata::normalize_genres(&opt(r.get(9)?))
                     .split(',')
                     .map(str::trim)
                     .filter(|g| !g.is_empty())
@@ -474,6 +474,224 @@ pub struct SubmitResult {
     pub teile: u64,
     #[serde(default)]
     pub ids: Vec<u64>,
+    /// Abrufschlüssel für die Statusabfrage (seit Server-Stand 2026-12; ältere Server schicken keinen).
+    #[serde(default)]
+    pub schluessel: String,
+}
+
+// ---- Rückmeldung: Stand eingesandter Beiträge (server/public/api/status.php im Daten-Repository) ----
+
+/// Ein eingesandter Beitrag mit zuletzt bekanntem Stand.
+#[derive(Debug, Default, Clone, Serialize)]
+pub struct Submission {
+    pub url: String,
+    pub id: u64,
+    pub sent_at: i64,
+    pub games: u64,
+    pub status: String,
+    pub accepted: Option<u64>,
+    pub message: String,
+    pub decided: String,
+    pub in_db: bool,
+    pub seen: bool,
+}
+
+/// Antwort von status.php je Beitrag.
+#[derive(Debug, Default, Clone, Deserialize)]
+#[serde(default)]
+pub struct StatusItem {
+    pub id: u64,
+    pub status: String,
+    pub spiele: u64,
+    pub angenommen: Option<u64>,
+    pub nachricht: String,
+    pub entschieden: Option<String>,
+    pub im_bestand: bool,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct StatusAnswer {
+    ok: bool,
+    beitraege: Vec<StatusItem>,
+}
+
+/// Eine Statusabfrage: Statusadresse und die Beiträge (Nummer, Abrufschlüssel).
+pub type StatusQuery = (String, Vec<(u64, String)>);
+
+/// Adresse der Statusabfrage zur Einsende-Adresse: `…/beitrag.php` → `…/status.php`.
+pub fn status_url(submit_url: &str) -> Option<String> {
+    submit_url
+        .strip_suffix("beitrag.php")
+        .map(|b| format!("{b}status.php"))
+}
+
+/// Merkt sich einen angenommenen Beitrag (nur mit Abrufschlüssel).
+pub fn record_submission(
+    conn: &Connection,
+    url: &str,
+    id: u64,
+    key: &str,
+    games: u64,
+) -> Result<()> {
+    if key.is_empty() || id == 0 {
+        return Ok(());
+    }
+    conn.execute(
+        "INSERT OR REPLACE INTO submissions(url, id, key, sent_at, games) VALUES(?, ?, ?, ?, ?)",
+        params![url, id as i64, key, now(), games as i64],
+    )?;
+    Ok(())
+}
+
+/// Alle gemerkten Beiträge, neueste zuerst.
+pub fn submissions(conn: &Connection) -> Result<Vec<Submission>> {
+    let mut st = conn.prepare(
+        "SELECT url, id, sent_at, games, status, accepted, message, decided, in_db, seen
+         FROM submissions ORDER BY sent_at DESC, id DESC",
+    )?;
+    let rows = st
+        .query_map([], |r| {
+            Ok(Submission {
+                url: r.get(0)?,
+                id: r.get::<_, i64>(1)? as u64,
+                sent_at: r.get(2)?,
+                games: r.get::<_, i64>(3)? as u64,
+                status: r.get(4)?,
+                accepted: r.get::<_, Option<i64>>(5)?.map(|n| n as u64),
+                message: r.get(6)?,
+                decided: r.get(7)?,
+                in_db: r.get::<_, i64>(8)? != 0,
+                seen: r.get::<_, i64>(9)? != 0,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
+/// Was abgefragt werden muss: je Adresse (Statusadresse, [(Nummer, Schlüssel)]). Offen sind Beiträge, die noch warten
+/// oder angenommen, aber noch nicht in den Gemeinschaftsdaten sind – höchstens 90 Tage nach dem Einsenden.
+/// Ohne `force` nur, wenn die letzte Abfrage länger als einen Tag her ist.
+pub fn submissions_to_check(conn: &Connection, force: bool) -> Result<Vec<StatusQuery>> {
+    let grenze = now() - 90 * 86_400;
+    let alt = if force { i64::MAX } else { now() - 86_400 };
+    let mut st = conn.prepare(
+        "SELECT url, id, key FROM submissions
+         WHERE (status = 'neu' OR (status = 'angenommen' AND in_db = 0)) AND sent_at > ? AND checked_at < ?
+         ORDER BY url, id",
+    )?;
+    let mut out: Vec<StatusQuery> = Vec::new();
+    for row in st.query_map(params![grenze, alt], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, i64>(1)? as u64,
+            r.get::<_, String>(2)?,
+        ))
+    })? {
+        let (url, id, key) = row?;
+        let Some(su) = status_url(&url) else { continue };
+        match out.last_mut() {
+            Some((u, v)) if *u == su => v.push((id, key)),
+            _ => out.push((su, vec![(id, key)])),
+        }
+    }
+    Ok(out)
+}
+
+/// Fragt den Stand ab (eine Anfrage je Adresse, ohne Datenbank).
+pub fn fetch_status(
+    status_url: &str,
+    items: &[(u64, String)],
+    user_agent: &str,
+) -> Result<Vec<StatusItem>> {
+    let local =
+        status_url.starts_with("http://localhost") || status_url.starts_with("http://127.0.0.1");
+    ensure!(
+        status_url.starts_with("https://") || local,
+        tr!(
+            "Adresse muss mit https:// beginnen",
+            "Address must start with https://"
+        )
+    );
+    let body = serde_json::json!({
+        "beitraege": items.iter().take(100).map(|(id, k)| serde_json::json!({"id": id, "schluessel": k})).collect::<Vec<_>>()
+    })
+    .to_string();
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .timeout_global(Some(std::time::Duration::from_secs(30)))
+        .user_agent(user_agent)
+        .build()
+        .into();
+    let mut resp = agent
+        .post(status_url)
+        .header("Content-Type", "application/json")
+        .send(body.as_bytes())
+        .map_err(|e| {
+            anyhow::anyhow!(tr!(
+                "Server nicht erreichbar: {e}",
+                "Server unreachable: {e}"
+            ))
+        })?;
+    let status = resp.status().as_u16();
+    let text = resp.body_mut().read_to_string().unwrap_or_default();
+    let a: StatusAnswer = serde_json::from_str(&text).with_context(|| {
+        tr!(
+            "Unerwartete Antwort des Servers (Fehler {status})",
+            "Unexpected answer from the server (error {status})"
+        )
+    })?;
+    ensure!(
+        a.ok,
+        tr!(
+            "Server meldet einen Fehler (Fehler {status})",
+            "Server reports an error (error {status})"
+        )
+    );
+    Ok(a.beitraege)
+}
+
+/// Speichert abgefragte Stände. Eine neue Entscheidung (vorher „neu“) gilt als noch nicht gemeldet (`seen` = 0).
+pub fn store_status(conn: &Connection, status_url_: &str, items: &[StatusItem]) -> Result<()> {
+    let urls: Vec<String> = {
+        let mut st = conn.prepare("SELECT DISTINCT url FROM submissions")?;
+        st.query_map([], |r| r.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    let Some(url) = urls
+        .into_iter()
+        .find(|u| status_url(u).as_deref() == Some(status_url_))
+    else {
+        return Ok(());
+    };
+    for it in items {
+        if !["neu", "angenommen", "abgelehnt", "unbekannt"].contains(&it.status.as_str()) {
+            continue;
+        }
+        conn.execute(
+            "UPDATE submissions SET
+                seen = CASE WHEN status = 'neu' AND ?1 IN ('angenommen', 'abgelehnt') THEN 0 ELSE seen END,
+                status = ?1, accepted = ?2, message = ?3, decided = ?4, in_db = ?5, checked_at = ?6
+             WHERE url = ?7 AND id = ?8",
+            params![
+                it.status,
+                it.angenommen.map(|n| n as i64),
+                it.nachricht.chars().take(2000).collect::<String>(),
+                it.entschieden.clone().unwrap_or_default(),
+                it.im_bestand as i64,
+                now(),
+                url,
+                it.id as i64
+            ],
+        )?;
+    }
+    Ok(())
+}
+
+/// Alle Entscheidungen als gemeldet markieren.
+pub fn submissions_seen(conn: &Connection) -> Result<()> {
+    conn.execute("UPDATE submissions SET seen = 1 WHERE seen = 0", [])?;
+    Ok(())
 }
 
 /// Grenzen je Beitrag: Der Annahme-Server nimmt höchstens 500 Spiele und 20 MB; mit Abstand darunter bleiben.
@@ -557,6 +775,7 @@ pub fn submit(
         match r {
             Ok(r) if r.ok => {
                 mark_submitted(conn, &prints)?;
+                record_submission(conn, url, r.id, &r.schluessel, r.spiele)?;
                 done.id = r.id;
                 done.ids.push(r.id);
                 done.spiele += r.spiele;
@@ -1160,13 +1379,7 @@ pub fn import(conn: &mut Connection, media_dir: &Path, path: &Path) -> Result<Im
                 images.push((kind.clone(), data, ext.to_string()));
             }
             let opt = |s: &str| Some(s.trim().to_string()).filter(|s| !s.is_empty());
-            let genres = g
-                .genres
-                .iter()
-                .map(|s| s.trim())
-                .filter(|s| !s.is_empty())
-                .collect::<Vec<_>>()
-                .join(", ");
+            let genres = crate::metadata::normalize_genres(&g.genres.join(", "));
             // Bilder von ScreenScraper (`ss_…`) bleiben, bis die Gemeinschaft eins derselben Art liefert.
             tx.execute(
                 "DELETE FROM media WHERE sha1 = ? AND file NOT LIKE 'ss\\_%' ESCAPE '\\'",
@@ -1717,6 +1930,83 @@ mod tests {
         assert!(
             import(&mut conn_for(&dir), &media, dir.path()).is_err(),
             "Ordner ohne Kopf"
+        );
+    }
+
+    #[test]
+    fn rueckmeldung_zu_eingesandten_beitraegen() {
+        let (_dir, conn) = library(&["eigen.prg"]);
+        let url = "https://example.org/x/beitrag.php";
+        assert_eq!(
+            status_url(url).as_deref(),
+            Some("https://example.org/x/status.php")
+        );
+        assert_eq!(status_url("https://example.org/upload"), None);
+        record_submission(&conn, url, 37, "", 5).unwrap();
+        assert!(
+            submissions(&conn).unwrap().is_empty(),
+            "ohne Schlüssel (alter Server) nichts merken"
+        );
+        record_submission(&conn, url, 37, "k37", 5).unwrap();
+        record_submission(&conn, url, 38, "k38", 2).unwrap();
+        let q = submissions_to_check(&conn, false).unwrap();
+        assert_eq!(
+            q,
+            vec![(
+                "https://example.org/x/status.php".to_string(),
+                vec![(37, "k37".to_string()), (38, "k38".to_string())]
+            )]
+        );
+        let su = "https://example.org/x/status.php";
+        let item = |id, st: &str, ang, im| StatusItem {
+            id,
+            status: st.into(),
+            angenommen: ang,
+            nachricht: if st == "abgelehnt" {
+                "Nur Demos, bitte als Demo eintragen.".into()
+            } else {
+                String::new()
+            },
+            entschieden: Some("2026-12-01T10:00:00Z".into()),
+            im_bestand: im,
+            ..Default::default()
+        };
+        store_status(
+            &conn,
+            su,
+            &[
+                item(37, "angenommen", Some(4), false),
+                item(38, "abgelehnt", None, false),
+            ],
+        )
+        .unwrap();
+        let l = submissions(&conn).unwrap();
+        let s37 = l.iter().find(|s| s.id == 37).unwrap();
+        let s38 = l.iter().find(|s| s.id == 38).unwrap();
+        assert_eq!(
+            (s37.status.as_str(), s37.accepted, s37.seen),
+            ("angenommen", Some(4), false)
+        );
+        assert_eq!((s38.status.as_str(), s38.seen), ("abgelehnt", false));
+        assert!(s38.message.contains("Demo"));
+        // Gerade abgefragt → ohne force erst morgen wieder; angenommen, aber noch nicht im Bestand → bleibt offen
+        assert!(submissions_to_check(&conn, false).unwrap().is_empty());
+        assert_eq!(
+            submissions_to_check(&conn, true).unwrap()[0].1,
+            vec![(37, "k37".to_string())]
+        );
+        submissions_seen(&conn).unwrap();
+        // Erneute Abfrage derselben Entscheidung meldet nicht noch einmal
+        store_status(&conn, su, &[item(37, "angenommen", Some(4), true)]).unwrap();
+        let s37 = submissions(&conn)
+            .unwrap()
+            .into_iter()
+            .find(|s| s.id == 37)
+            .unwrap();
+        assert!(s37.seen && s37.in_db);
+        assert!(
+            submissions_to_check(&conn, true).unwrap().is_empty(),
+            "im Bestand angekommen → fertig"
         );
     }
 

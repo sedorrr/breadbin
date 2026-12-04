@@ -2,6 +2,13 @@
 // Neue Fassung oben anfügen: { v, date, de: [...], en: [...] }.
 const VERSIONS = [
   {
+    v: "0.9.7", date: "2026-12-04",
+    de: ["Rückmeldung zu Einsendungen: Stand und Nachricht der Prüfenden", "Genre-Vorschläge, andere Genre-Namen werden abgebildet",
+      "BMX: PRG-Start auch mit „Via disk image“", "„Neu suchen“ findet Geräte auch ohne gemerkte Kennung"],
+    en: ["Feedback on submissions: state and message of the reviewers", "Genre suggestions, other genre names are mapped",
+      "BMX: PRG start also with “Via disk image”", "“Search again” finds devices without a stored ID too"],
+  },
+  {
     v: "0.9.6", date: "2026-11-27",
     de: ["Vor dem Einsenden: Hinweise auf fehlende Beschreibung, Bild oder Art"],
     en: ["Before submitting: hints on missing description, picture or kind"],

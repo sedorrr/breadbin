@@ -464,6 +464,12 @@ dialog#about-dialog { width: min(560px, 94vw); font-size: 13.5px; line-height: 1
 #submit-gaps p { margin: 4px 0; }
 #submit-gaps .gap-list { max-height: 220px; overflow-y: auto; margin: 4px 0; padding-left: 18px; }
 #submit-gaps .gap-list li { margin: 2px 0; }
+#submit-history summary { cursor: pointer; }
+#submit-history-list { max-height: 220px; overflow-y: auto; margin: 6px 0; padding-left: 18px; }
+#submit-history-list li { margin: 4px 0; }
+#submit-history-list .msg { display: block; white-space: pre-wrap; border-left: 3px solid var(--line, #ccc); padding-left: 8px; margin-top: 2px; }
+#submit-history-list .angenommen { color: var(--ok, #2c7a4c); }
+#submit-history-list .abgelehnt { color: var(--bad, #b3261e); }
 
 .emu-game-args { display: flex; align-items: center; gap: 6px; flex-basis: 100%; font-size: 12px; color: var(--muted, inherit); }
 .emu-game-args input { flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }

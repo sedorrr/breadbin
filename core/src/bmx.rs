@@ -216,6 +216,9 @@ pub struct Bmx {
     password: String,
 }
 
+/// BMX-Einstellung „PRG loading“ (0 = Direct to RAM, 1 = Via disk image).
+const PRG_MODE: &str = "emulation.autostart.prg.mode";
+
 enum Body<'a> {
     None,
     Json(String),
@@ -593,13 +596,68 @@ impl Bmx {
                 "This BMX version does not know the action “{id}” – please update BMX."
             ));
         }
+        // 422 `invalid_value`: Datei fehlt unter dem Pfad oder passt nicht zur Aktion (am Pi 400 mit
+        // BMX 2026.10.09.1 geprüft: fehlende Datei bzw. PRG in Laufwerk 8).
+        if let (422, Some("invalid_value"), Some(p)) =
+            (a.status, error_code(&a.data).as_deref(), path)
+        {
+            bail!(tr!(
+                "BMX kann die Datei nicht verwenden – sie fehlt dort oder BMX kann mit ihr nichts anfangen: {p}",
+                "BMX cannot use the file – it is missing there or BMX cannot handle it: {p}"
+            ));
+        }
         Err(status_error(a.status, &a.data))
     }
 
     /// Startet eine Datei wie „Autostart“ im BMX-Menü (setzt die Maschine zurück).
-    /// Gilt für alle Formate (VICE `autostart_autodetect`); am Gerät ungeprüft.
+    /// Gilt für alle Formate (VICE `autostart_autodetect`).
+    ///
+    /// PRG, P00 und T64: Steht im BMX-Menü „PRG loading“ auf „Via disk image“, lädt VICE das Programm über
+    /// eine Diskette in Laufwerk 8. Fehlt das Laufwerk (am Pi 400 mit BMX 2026.10.09.1: True Emulation
+    /// meldete „DEVICE NOT PRESENT“), scheitert der Start über die Remote API mit 422 `invalid_value`.
+    /// Breadbin stellt die Einstellung deshalb für den Start auf „Direct to RAM“ und gleich danach wieder
+    /// zurück (am Gerät geprüft: das Spiel läuft trotzdem).
     pub fn autostart(&self, path: &str) -> Result<()> {
-        self.action("media.autostart", Some(path))
+        let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+        let restore = if matches!(ext.as_str(), "prg" | "p00" | "t64") {
+            self.prg_mode_direct().unwrap_or(None)
+        } else {
+            None
+        };
+        let result = self.action("media.autostart", Some(path));
+        if let Some(old) = restore {
+            let _ = self.set_control(PRG_MODE, old);
+        }
+        result
+    }
+
+    /// Stellt „PRG loading“ auf „Direct to RAM“, falls nötig; gibt den alten Wert zurück.
+    /// Kennt die BMX-Fassung die Einstellung nicht, bleibt alles, wie es ist.
+    fn prg_mode_direct(&self) -> Result<Option<i64>> {
+        let c = self.json(&format!("/controls/{PRG_MODE}"), &[])?;
+        let Some(current) = c["value"].as_i64() else {
+            return Ok(None);
+        };
+        // „Direct to RAM“ = VICE-Wert 1 (AUTOSTART_PRG_MODE_INJECT); `value` der Einstellung ist der Index.
+        let direct = c["choices"].as_array().and_then(|a| {
+            a.iter()
+                .find(|ch| ch["value"].as_i64() == Some(1))
+                .and_then(|ch| ch["index"].as_i64())
+        });
+        match direct {
+            Some(d) if d != current => {
+                self.set_control(PRG_MODE, d)?;
+                Ok(Some(current))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// Setzt eine Einstellung (`PUT /controls/<key>`, `{"value": …}`).
+    fn set_control(&self, key: &str, value: i64) -> Result<()> {
+        let body = Body::Json(serde_json::json!({ "value": value }).to_string());
+        self.call("PUT", &format!("/controls/{key}"), &[], body, 1 << 20)
+            .map(|_| ())
     }
 
     /// Legt ein Disk-Abbild in Laufwerk 8 ein, ohne Neustart.
@@ -978,6 +1036,11 @@ pub(crate) mod mock {
         pub shots: Vec<String>,
         /// Bildschirmfoto (PPM).
         pub ppm: Vec<u8>,
+        /// „PRG loading“: 0 = Direct to RAM, 1 = Via disk image (PRG-Autostart scheitert dann wie bei
+        /// BMX 2026.10.09.1 mit 422).
+        pub prg_mode: i64,
+        /// „PRG loading“ beim letzten PRG-Autostart.
+        pub prg_mode_at_start: Vec<i64>,
     }
 
     impl Default for State {
@@ -996,6 +1059,8 @@ pub(crate) mod mock {
                 stage: false,
                 shots: Vec::new(),
                 ppm: Vec::new(),
+                prg_mode: 0,
+                prg_mode_at_start: Vec::new(),
             }
         }
     }
@@ -1132,6 +1197,23 @@ pub(crate) mod mock {
                 })
                 .to_string();
                 respond(&mut s, 200, "application/json", body.as_bytes(), None);
+            }
+            ("GET", "/controls/emulation.autostart.prg.mode") => {
+                let body = serde_json::json!({
+                    "key": "emulation.autostart.prg.mode", "type": "choice", "value": g.prg_mode,
+                    "choices": [{"index": 0, "value": 1, "label": "Direct to RAM"},
+                                {"index": 1, "value": 2, "label": "Via disk image"}]
+                })
+                .to_string();
+                respond(&mut s, 200, "application/json", body.as_bytes(), None);
+            }
+            ("PUT", "/controls/emulation.autostart.prg.mode") => {
+                let v: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+                match v["value"].as_i64() {
+                    Some(n @ 0..=1) => g.prg_mode = n,
+                    _ => return fail(&mut s, 422, "invalid_value"),
+                }
+                respond(&mut s, 200, "application/json", b"{}", None);
             }
             ("GET", "/storage") => {
                 let used: u64 = g.files.values().map(|v| v.len() as u64).sum();
@@ -1286,6 +1368,13 @@ pub(crate) mod mock {
                     assert!(body.is_empty(), "Aktion ohne Pfad darf keinen Inhalt haben");
                     String::new()
                 };
+                if id == "media.autostart" && p.to_ascii_lowercase().ends_with(".prg") {
+                    let mode = g.prg_mode;
+                    g.prg_mode_at_start.push(mode);
+                    if g.prg_mode == 1 {
+                        return fail(&mut s, 422, "invalid_value");
+                    }
+                }
                 match id {
                     "media.autostart" if p.to_ascii_lowercase().ends_with(".crt") => {
                         g.cart = p.clone()
@@ -1526,7 +1615,22 @@ mod tests {
         assert!(e.to_string().contains("disks/"), "{e}");
         c.detach_cartridge().unwrap();
         let e = c.autostart("/USER/disks/Breadbin/fehlt.d64").unwrap_err();
-        assert!(e.to_string().contains("422"), "{e}");
+        assert!(e.to_string().contains("fehlt.d64"), "{e}");
+
+        // PRG mit „Via disk image“: für den Start auf „Direct to RAM“, danach zurück.
+        c.upload("/USER/disks/Breadbin/spiel.prg", &[1, 8, 0, 0])
+            .unwrap();
+        m.state.lock().unwrap().prg_mode = 1;
+        c.autostart("/USER/disks/Breadbin/spiel.prg").unwrap();
+        {
+            let g = m.state.lock().unwrap();
+            assert_eq!(g.prg_mode_at_start, [0]);
+            assert_eq!(g.prg_mode, 1, "Einstellung wieder zurückgestellt");
+        }
+        // Schon „Direct to RAM“: nichts umstellen.
+        m.state.lock().unwrap().prg_mode = 0;
+        c.autostart("/USER/disks/Breadbin/spiel.prg").unwrap();
+        assert_eq!(m.state.lock().unwrap().prg_mode_at_start, [0, 0]);
 
         // Spiel beenden: erst Modul abziehen, dann Hard Reset.
         m.state.lock().unwrap().actions.clear();

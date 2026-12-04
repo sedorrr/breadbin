@@ -369,6 +369,12 @@
       <p class="meta">Mit dem Einsenden stimmst du zu, dass deine Angaben und Bilder unter CC BY-SA 4.0 veröffentlicht werden. Bitte nur Selbsterstelltes.</p>
       <div id="submit-gaps" hidden></div>
       <p id="submit-result" class="meta"></p>
+      <details id="submit-history" hidden>
+        <summary>Deine Einsendungen <span id="submit-history-sum" class="meta"></span></summary>
+        <ul id="submit-history-list"></ul>
+        <p class="meta"><button type="button" id="submit-history-check">Stand abfragen</button>
+          Breadbin fragt sonst höchstens einmal am Tag beim Start nach.</p>
+      </details>
       <div class="dialog-buttons">
         <span class="spacer"></span>
         <button type="button" id="submit-close">Abbrechen</button>
@@ -413,7 +419,7 @@
         <label class="own-demo">Party <input id="own-party" autocomplete="off" placeholder="X'2008"></label>
         <label class="own-demo">Platz <input id="own-place" autocomplete="off" inputmode="numeric" placeholder="1"></label>
       </div>
-      <label class="own-game">Genre <input id="own-genres" autocomplete="off" placeholder="Action, Shoot'em Up"></label>
+      <label class="own-game">Genre <input id="own-genres" autocomplete="off" list="own-genre-list" placeholder="Action, Shoot'em Up"><datalist id="own-genre-list"></datalist></label>
       <label>Beschreibung (Deutsch) <textarea id="own-synopsis" rows="5" lang="de"></textarea></label>
       <label>Beschreibung (Englisch) <textarea id="own-synopsis_en" rows="5" lang="en"></textarea></label>
       <p class="meta">Eine Sprache genügt; mit beiden lesen alle Breadbin-Nutzer den Text in ihrer Sprache.</p>

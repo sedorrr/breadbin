@@ -457,13 +457,55 @@ async fn community_submit(
             result.fehler = format!("{schon}{}", result.fehler);
             return Ok(result);
         }
-        share::mark_submitted(&state.conn.lock().unwrap(), &prints).map_err(err)?;
+        {
+            let conn = state.conn.lock().unwrap();
+            share::mark_submitted(&conn, &prints).map_err(err)?;
+            share::record_submission(&conn, &url, result.id, &result.schluessel, result.spiele)
+                .map_err(err)?;
+        }
         done.id = result.id;
         done.ids.push(result.id);
         done.spiele += result.spiele;
         done.teile += 1;
     }
     Ok(done)
+}
+
+/// Stand der eingesandten Beiträge. Ohne `force` fragt der Server höchstens einmal am Tag (je Beitrag); Fehler beim
+/// Abfragen (etwa ohne Netz) lassen den gemerkten Stand stehen.
+#[tauri::command]
+async fn submission_status(
+    state: State<'_, AppState>,
+    force: Option<bool>,
+) -> CmdResult<Vec<share::Submission>> {
+    let todo = share::submissions_to_check(&state.conn.lock().unwrap(), force.unwrap_or(false))
+        .map_err(err)?;
+    let agent = concat!("Breadbin/", env!("CARGO_PKG_VERSION"));
+    let mut fehler = None;
+    for (url, items) in todo {
+        let r = tauri::async_runtime::spawn_blocking({
+            let url = url.clone();
+            move || share::fetch_status(&url, &items, agent)
+        })
+        .await
+        .map_err(err)?;
+        match r {
+            Ok(list) => {
+                share::store_status(&state.conn.lock().unwrap(), &url, &list).map_err(err)?
+            }
+            Err(e) => fehler = Some(err(e)),
+        }
+    }
+    if let (Some(e), true) = (fehler, force.unwrap_or(false)) {
+        return Err(e);
+    }
+    share::submissions(&state.conn.lock().unwrap()).map_err(err)
+}
+
+/// Gemeldete Entscheidungen nicht noch einmal melden.
+#[tauri::command]
+fn submissions_seen(state: State<AppState>) -> CmdResult<()> {
+    share::submissions_seen(&state.conn.lock().unwrap()).map_err(err)
 }
 
 /// Austauschdatei eines anderen einlesen.
@@ -802,6 +844,8 @@ fn main() {
             check_update,
             community_contribute,
             community_submit,
+            submission_status,
+            submissions_seen,
             toggle_favorite,
             cleanup,
             collection_stats,

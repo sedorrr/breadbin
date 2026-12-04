@@ -18,6 +18,7 @@
 //! c64scan <db> --share-dir <bilderordner> <ordner>   Beitrag im Aufbau der Gemeinschaftsdatenbank schreiben
 //! c64scan <db> --share-submit <bilderordner> <url> [name]   Beitrag an den Server schicken (nur Neues/Geändertes)
 //! c64scan <db> --share-mark-submitted          alles Teilbare als schon eingesandt markieren
+//! c64scan <db> --submission-status [force]      Stand eingesandter Beiträge abfragen (Rückmeldung der Prüfenden)
 //! c64scan <db> --share-update <bilderordner> <url>   Gemeinschaftsdaten laden und einlesen
 //! c64scan <db> --copy <host> <ordner> <sha1>...   Spiele in einen Ordner auf dem Gerät kopieren
 //! c64scan <db> --saves <host> <startordner> <zielordner>   geänderte Disketten (Spielstände) holen
@@ -226,6 +227,20 @@ fn main() -> Result<()> {
             "c64scan",
         )?;
         println!("{r:?}");
+        return Ok(());
+    }
+    // Stand eingesandter Beiträge abfragen und anzeigen: --submission-status [force]
+    if rest.first().map(String::as_str) == Some("--submission-status") {
+        let force = rest.get(1).map(String::as_str) == Some("force");
+        for (url, items) in breadbin_core::share::submissions_to_check(&conn, force)? {
+            match breadbin_core::share::fetch_status(&url, &items, "c64scan") {
+                Ok(list) => breadbin_core::share::store_status(&conn, &url, &list)?,
+                Err(e) => eprintln!("{url}: {e:#}"),
+            }
+        }
+        for s in breadbin_core::share::submissions(&conn)? {
+            println!("{s:?}");
+        }
         return Ok(());
     }
     // Alles Teilbare als eingesandt markieren (nach einem Einsenden ohne Merkliste): --share-mark-submitted

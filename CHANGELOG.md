@@ -2,6 +2,36 @@
 
 English first, German below each version. / Englisch zuerst, Deutsch jeweils darunter.
 
+## 0.9.7 (2026-12-04)
+
+- Feedback on submissions: the submit dialog has a new section “Your submissions” with the state of each contribution
+  (waiting, accepted with the number of games taken over, declined) and the message of the reviewers, if they left
+  one. Breadbin asks at most once a day and reports a new decision once at start. Only contributions sent with 0.9.7
+  or later can be followed. / Rückmeldung zu Einsendungen: Der Einsende-Dialog hat einen neuen Bereich „Deine
+  Einsendungen“ mit dem Stand jedes Beitrags (wartet, angenommen mit der Zahl übernommener Spiele, abgelehnt) und der
+  Nachricht der Prüfenden, falls sie eine hinterlassen haben. Breadbin fragt höchstens einmal täglich nach und meldet
+  eine neue Entscheidung einmal beim Start. Verfolgen lassen sich nur Beiträge, die mit 0.9.7 oder neuer eingesandt
+  wurden.
+- “For me” in the details now says that rating, notes and lists stay on this computer and are never submitted. /
+  „Für mich“ in den Details sagt jetzt, dass Bewertung, Notizen und Listen nur auf diesem Rechner bleiben und nie
+  eingesandt werden.
+
+- BMX: PRG, P00 and T64 now also start when “PRG loading” is set to “Via disk image” in the BMX menu (that failed with
+  “422 invalid_value”); Breadbin switches to “Direct to RAM” for the start and back right afterwards. A clearer message
+  when BMX cannot use a file. / BMX: PRG, P00 und T64 starten jetzt auch, wenn im BMX-Menü „PRG loading“ auf „Via disk
+  image“ steht (das scheiterte mit „422 invalid_value“); Breadbin stellt für den Start auf „Direct to RAM“ und gleich
+  danach zurück. Verständlichere Meldung, wenn BMX eine Datei nicht verwenden kann.
+- “Search again” now also finds a BMX or BMC64 under a new address when Breadbin has not stored its ID or MAC yet: if
+  exactly one device of that kind is on the network and not registered yet, Breadbin moves there. / „Neu suchen“ findet
+  einen BMX oder BMC64 jetzt auch dann unter neuer Adresse, wenn Breadbin noch keine Kennung oder MAC gespeichert hat:
+  Ist genau ein noch nicht eingetragenes Gerät dieser Art im Netz, zieht Breadbin dorthin um.
+- Genres: the genre field in “Own details” now suggests the genres of the fixed list. Common other names are mapped
+  when saving, importing community data and submitting (e.g. “Puzzler” → “Puzzle”, “Platformer” → “Platform”,
+  “Text adventure” → “Adventure / Text”, English names of the list → the stored German ones). / Genres: Das Genre-Feld
+  in „Eigene Angaben“ schlägt jetzt die Genres der festen Liste vor. Gängige andere Namen bildet Breadbin beim Speichern,
+  beim Einlesen der Gemeinschaftsdaten und beim Einsenden ab (z. B. „Puzzler“ → „Puzzle“, „Platformer“ → „Plattform“,
+  „Text Adventure“ → „Abenteuer / Text“, englische Namen der Liste → die gespeicherten deutschen).
+
 ## 0.9.6 (2026-11-27)
 
 - Before submitting, the dialog lists entries without description or picture and entries entered as games whose file

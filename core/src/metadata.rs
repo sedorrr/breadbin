@@ -277,7 +277,7 @@ pub fn save_own(conn: &Connection, sha1s: &[String], m: &OwnMeta, fresh: bool) -
                 opt(&m.year),
                 opt(&m.publisher),
                 opt(&m.developer),
-                opt(&m.genres),
+                opt(&normalize_genres(&m.genres)),
                 opt(&m.players),
                 now(),
                 opt(&m.synopsis_en),
@@ -289,6 +289,165 @@ pub fn save_own(conn: &Connection, sha1s: &[String], m: &OwnMeta, fresh: bool) -
         )?;
     }
     Ok(())
+}
+
+/// Feste Genre-Liste (wie ScreenScraper sie deutsch liefert, gleiche Schlüssel wie `GENRE_EN` in
+/// ui/i18n.js) samt englischem Namen. Untergenres stehen als „Haupt / Unter“.
+pub const GENRES: &[(&str, &str)] = &[
+    ("Plattform", "Platform"),
+    ("Jump 'n' Run", "Run & Jump"),
+    ("Shoot'em Up", "Shoot'em Up"),
+    ("Horizontal", "Horizontal"),
+    ("Vertikal", "Vertical"),
+    ("Action", "Action"),
+    ("Labyrinth", "Maze"),
+    ("Abenteuer", "Adventure"),
+    ("Breakout Spiele", "Breakout games"),
+    ("Text", "Text"),
+    ("Grafik", "Graphics"),
+    ("Strategie", "Strategy"),
+    ("Puzzle", "Puzzle"),
+    ("Fallen", "Falling blocks"),
+    ("Überlegung", "Thinking"),
+    ("Rollenspiele", "Role-playing"),
+    ("Rennen", "Racing"),
+    ("Fahren", "Driving"),
+    ("Simulation", "Simulation"),
+    ("Sport", "Sports"),
+    ("Shooter", "Shooter"),
+    ("Beat'em Up", "Beat'em Up"),
+    ("Kartenspiele", "Card games"),
+    ("Brettspiele", "Board games"),
+    ("Flipper", "Pinball"),
+    ("Gelegenheitsspiel", "Casual"),
+    ("Geschicklichkeit", "Skill"),
+    ("Arcade", "Arcade"),
+    ("Sammlung", "Compilation"),
+    ("Lernspiel", "Educational"),
+    ("Quiz", "Quiz"),
+    ("Kampf", "Fighting"),
+    ("Flug", "Flight"),
+    ("Musik", "Music"),
+    ("Verschiedenes", "Miscellaneous"),
+];
+
+/// Gängige fremde Genre-Namen → Genre der festen Liste (Kleinschreibung als Schlüssel). Die englischen
+/// Namen der Liste gelten zusätzlich (siehe `GENRES`). Gleiche Tabelle prüft der Annahme-Server.
+pub const GENRE_ALIASES: &[(&str, &str)] = &[
+    ("puzzler", "Puzzle"),
+    ("puzzlespiel", "Puzzle"),
+    ("puzzle game", "Puzzle"),
+    ("puzzle-game", "Puzzle"),
+    ("denkspiel", "Überlegung"),
+    ("logik", "Überlegung"),
+    ("logic", "Überlegung"),
+    ("thinking", "Überlegung"),
+    ("platformer", "Plattform"),
+    ("plattformer", "Plattform"),
+    ("jump'n'run", "Jump 'n' Run"),
+    ("jump and run", "Jump 'n' Run"),
+    ("jump & run", "Jump 'n' Run"),
+    ("jump 'n run", "Jump 'n' Run"),
+    ("shoot 'em up", "Shoot'em Up"),
+    ("shoot-em-up", "Shoot'em Up"),
+    ("shoot em up", "Shoot'em Up"),
+    ("shootemup", "Shoot'em Up"),
+    ("shmup", "Shoot'em Up"),
+    ("shump", "Shoot'em Up"),
+    ("beat 'em up", "Beat'em Up"),
+    ("beat-em-up", "Beat'em Up"),
+    ("beat em up", "Beat'em Up"),
+    ("adventure", "Abenteuer"),
+    ("text adventure", "Abenteuer / Text"),
+    ("textadventure", "Abenteuer / Text"),
+    ("interactive fiction", "Abenteuer / Text"),
+    ("grafikadventure", "Abenteuer / Grafik"),
+    ("graphic adventure", "Abenteuer / Grafik"),
+    ("point and click", "Abenteuer / Grafik"),
+    ("rpg", "Rollenspiele"),
+    ("rollenspiel", "Rollenspiele"),
+    ("role playing", "Rollenspiele"),
+    ("role-playing game", "Rollenspiele"),
+    ("rennspiel", "Rennen"),
+    ("race", "Rennen"),
+    ("racer", "Rennen"),
+    ("maze", "Labyrinth"),
+    ("labyrinthspiel", "Labyrinth"),
+    ("breakout", "Breakout Spiele"),
+    ("strategy", "Strategie"),
+    ("strategiespiel", "Strategie"),
+    ("sports", "Sport"),
+    ("sportspiel", "Sport"),
+    ("pinball", "Flipper"),
+    ("card game", "Kartenspiele"),
+    ("kartenspiel", "Kartenspiele"),
+    ("board game", "Brettspiele"),
+    ("brettspiel", "Brettspiele"),
+    ("educational", "Lernspiel"),
+    ("edutainment", "Lernspiel"),
+    ("lernen", "Lernspiel"),
+    ("compilation", "Sammlung"),
+    ("fighting", "Kampf"),
+    ("fighter", "Kampf"),
+    ("kampfspiel", "Kampf"),
+    ("flight", "Flug"),
+    ("flugsimulator", "Flug"),
+    ("flight simulator", "Flug"),
+    ("casual", "Gelegenheitsspiel"),
+    ("skill", "Geschicklichkeit"),
+    ("geschicklichkeitsspiel", "Geschicklichkeit"),
+    ("music", "Musik"),
+    ("misc", "Verschiedenes"),
+    ("miscellaneous", "Verschiedenes"),
+    ("sonstiges", "Verschiedenes"),
+    ("falling blocks", "Fallen"),
+    ("shooting", "Shooter"),
+    ("ballerspiel", "Shooter"),
+];
+
+/// Ein einzelnes Genre (ohne „ / “) auf die feste Liste abbilden; Unbekanntes bleibt, wie es ist.
+fn map_genre(g: &str) -> String {
+    let g = g.trim();
+    let low = g.to_lowercase();
+    if let Some((de, _)) = GENRES
+        .iter()
+        .find(|(de, en)| de.to_lowercase() == low || en.to_lowercase() == low)
+    {
+        return de.to_string();
+    }
+    if let Some((_, to)) = GENRE_ALIASES.iter().find(|(k, _)| *k == low) {
+        return to.to_string();
+    }
+    g.to_string()
+}
+
+/// Genre-Angabe („A, B / C“) auf die feste Liste abbilden: fremde Namen wie „Puzzler“ → „Puzzle“,
+/// englische Namen der Liste → deutsch, Groß-/Kleinschreibung angleichen, Doppelte weglassen.
+pub fn normalize_genres(s: &str) -> String {
+    let mut out: Vec<String> = Vec::new();
+    for item in s.split(',').map(str::trim).filter(|g| !g.is_empty()) {
+        let parts: Vec<String> = item
+            .split('/')
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .map(map_genre)
+            .collect();
+        // Ein Alias kann selbst schon „Haupt / Unter“ sein; doppelte Teile zusammenfassen.
+        let mut joined: Vec<String> = Vec::new();
+        for p in parts
+            .iter()
+            .flat_map(|p| p.split(" / ").map(str::to_string).collect::<Vec<_>>())
+        {
+            if !joined.contains(&p) {
+                joined.push(p);
+            }
+        }
+        let g = joined.join(" / ");
+        if !g.is_empty() && !out.contains(&g) {
+            out.push(g);
+        }
+    }
+    out.join(", ")
 }
 
 /// Löscht Angaben und Bilder, egal woher (ScreenScraper, von Hand, selbst eingetragen); der Inhalt
@@ -998,6 +1157,26 @@ pub fn run_with(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn fremde_genres_abbilden() {
+        assert_eq!(normalize_genres("Puzzler, Arcade"), "Puzzle, Arcade");
+        assert_eq!(normalize_genres("puzzle, Puzzler"), "Puzzle");
+        assert_eq!(
+            normalize_genres("Platform / Run & Jump"),
+            "Plattform / Jump 'n' Run"
+        );
+        assert_eq!(normalize_genres("Text Adventure"), "Abenteuer / Text");
+        assert_eq!(
+            normalize_genres("Abenteuer / Text adventure"),
+            "Abenteuer / Text"
+        );
+        assert_eq!(
+            normalize_genres("Shmup / Vertikal, Weltraum"),
+            "Shoot'em Up / Vertikal, Weltraum"
+        );
+        assert_eq!(normalize_genres(" , "), "");
+    }
+
     use super::*;
     use crate::screenscraper::Media;
     use crate::{db, scan};

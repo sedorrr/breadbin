@@ -62,7 +62,9 @@ Breadbin has been tested with these projects:
 **BMC64 (Raspberry Pi)**
 - Upload and start games via the BMC64 web interface (Web UI, BMC64 5.5.1 or later) – all formats including
   T64 and TAP; scan folders on the Pi's SD card or USB stick, copy games, fetch saved games, optional PIN
-- Not possible with BMC64: disk swap without a restart, screenshots, switching on/off
+- Disk swap without a restart (“Insert”, drive 8) and removing a stuck cartridge need BMC64 5.5.4 or later
+- Screenshots need BMC64 5.6.1 or later
+- Not possible with BMC64: switching on/off
 
 **BMX (Raspberry Pi 4/5/400)**
 - Upload and start games via the BMX Remote API (turn on “Remote API” in the BMX menu, optional password): PRG, P00,
@@ -71,10 +73,10 @@ Breadbin has been tested with these projects:
 - Tested by the BMX developer. Launch folders must be under
   `disks/`, `tapes/` or `carts/` of a drive (`/USER/disks/Breadbin`, without a USER partition `/SYS/disks/Breadbin`). Not possible: switching on/off
 
-**TeensyROM (untested)**
+**TeensyROM (firmware 0.9 or later)**
 - Upload and start games over the TeensyROM's TCP remote protocol (port 2112, “Enable TCP Listener”): PRG, P00,
   T64, CRT and disks with a single program file; scan folders on its SD card or USB stick, copy games
-- Built without a real device – feedback from owners welcome. Not possible: multi-file disk games, G64, TAP, disk
+- Launching and scanning confirmed by users with firmware 0.9 (0.7 did not work). Not possible: multi-file disk games, G64, TAP, disk
   swaps, saved games, screenshots, network search
 
 **Emulator**
@@ -112,7 +114,7 @@ Breadbin is not signed with a paid certificate, so the systems warn on the first
   PRG, D64, CRT and TAP, saved games, copying
 - BMX on Raspberry Pi 4/5: tested by the BMX developer under Linux (network search, starting PRG, D64, G64, TAP and CRT
   incl. EasyFlash, disk swap, screenshots)
-- Not tested yet: 1541 Ultimate II+ and TeensyROM (built from the protocol documentation only). Tape images (TAP) cannot be started on the Ultimate (BMC64, BMX and the emulator can).
+- 1541 Ultimate II+L (firmware 3.15a) and TeensyROM (firmware 0.9): launching and scanning confirmed by users. Tape images (TAP) cannot be started on the Ultimate (BMC64, BMX and the emulator can).
 
 ## License
 

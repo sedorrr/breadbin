@@ -106,6 +106,9 @@ CREATE TABLE IF NOT EXISTS notes(
 CREATE TABLE IF NOT EXISTS ungrouped(sha1 TEXT PRIMARY KEY);
 -- Was zuletzt an die Gemeinschaftsdatenbank eingesandt wurde: Fingerabdruck aus Angaben und Bildern.
 CREATE TABLE IF NOT EXISTS submitted(sha1 TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, at INTEGER NOT NULL);
+-- Zuletzt eingelesener Gemeinschaftsstand je Inhalt (Vergleichsform, siehe share::Compare): damit eigene Einträge
+-- spätere Verbesserungen bekommen und nur wirklich Neues eingesandt wird.
+CREATE TABLE IF NOT EXISTS community(sha1 TEXT PRIMARY KEY, cmp TEXT NOT NULL);
 -- Eingesandte Beiträge mit Abrufschlüssel und zuletzt abgefragtem Stand (Rückmeldung der Prüfenden).
 CREATE TABLE IF NOT EXISTS submissions(
     url        TEXT NOT NULL,            -- Adresse, an die eingesandt wurde
@@ -1359,7 +1362,9 @@ pub fn collection_stats(conn: &Connection) -> Result<CollectionStats> {
         {
             *publishers.entry(p).or_default() += 1;
         }
-        for g in genre.as_deref().unwrap_or("").split(", ") {
+        // Abgebildet wie beim Speichern, damit z. B. ältere „Überlegung“ und „Denkspiel“ zusammen zählen.
+        let genre = crate::metadata::normalize_genres(genre.as_deref().unwrap_or(""));
+        for g in genre.split(", ") {
             let g = g.trim();
             if !g.is_empty() {
                 *genres.entry(g.to_string()).or_default() += 1;

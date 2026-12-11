@@ -80,7 +80,7 @@ sich anklicken. <b>„Im Netz suchen“</b> öffnet die Suche bei CSDb, GameBase
 
 <h3 id="h-devices">Geräte (Ultimate, BMC64, BMX, TeensyROM)</h3>
 <ul>
-  <li>Unterstützt: Ultimate 64 (Elite, Elite II), C64 Ultimate und das Steckmodul 1541 Ultimate II, II+ und II+L (dort ungetestet;
+  <li>Unterstützt: Ultimate 64 (Elite, Elite II), C64 Ultimate und das Steckmodul 1541 Ultimate II, II+ und II+L (Starten und Scannen am II+L mit Firmware 3.15a von Nutzern bestätigt;
     der II ohne Plus braucht einen USB-Netzwerkadapter). Beim Steckmodul fallen Bildschirmfoto, automatisches Titelbild und
     Ausschalten weg – Breadbin blendet sie aus. Nötig sind
     im Gerätemenü FTP und die „Web Remote Control“.</li>
@@ -88,9 +88,10 @@ sich anklicken. <b>„Im Netz suchen“</b> öffnet die Suche bei CSDb, GameBase
     das Netzwerk (Ethernet oder WLAN) und die <b>Web UI</b> einschalten. Breadbin lädt die Spiele über die Weboberfläche
     auf die SD-Karte bzw. einen USB-Stick am Pi (Startordner z. B. <code>/SD/Breadbin</code>) und startet sie per
     Autostart – alle Formate einschließlich T64 und TAP. „Im Netz suchen“ findet BMC64 ebenfalls; eine gesetzte PIN gehört
-    in „Bearbeiten“ ins Passwortfeld. Ab BMC64 5.5.1 (5.5.0 bricht größere Uploads oft ab). Nicht möglich: Diskwechsel ohne
-    Neustart, Bildschirmfotos, Ein- und Ausschalten aus der App. Ein eingelegtes Modul bleibt beim nächsten Start stecken
-    – im BMC64-Menü entfernen. BMC64 startet nur, was die gerade laufende Maschine kann (C64, C128, VIC-20 …).</li>
+    in „Bearbeiten“ ins Passwortfeld. Ab BMC64 5.5.1 (5.5.0 bricht größere Uploads oft ab). Ab BMC64 5.5.4 legt
+    „Einlegen“ eine Diskette ohne Neustart in Laufwerk 8 (Diskwechsel im laufenden Spiel), und Breadbin zieht ein steckendes
+    Modul vor dem nächsten Start ab. Bei älteren Fassungen bleibt ein Modul stecken – im BMC64-Menü entfernen.
+    Bildschirmfotos ab BMC64 5.6.1. Nicht möglich: Ein- und Ausschalten aus der App. BMC64 startet nur, was die gerade laufende Maschine kann (C64, C128, VIC-20 …).</li>
   <li><b>BMX</b> (Bare Metal X: VICE ohne Betriebssystem auf Raspberry Pi 4, 400, 5 und 500) – vom BMX-Entwickler
     geprüft. Im BMX-Menü die <b>„Remote API“</b> einschalten; ein dort gesetztes Passwort
     gehört in „Bearbeiten“ ins Passwortfeld. „Im Netz suchen“ findet BMX (auch per UDP-Broadcast). BMX erlaubt Dateien nur
@@ -101,8 +102,8 @@ sich anklicken. <b>„Im Netz suchen“</b> öffnet die Suche bei CSDb, GameBase
     „Bildschirmfoto“ und das automatische Titelbild gehen ebenfalls, dazu Spielstände und „Startordner leeren“. Vor dem
     Start eines Nicht-Moduls zieht Breadbin ein steckendes Modul ab. Nicht möglich: Ein- und Ausschalten aus der App.
     Rückmeldungen von BMX-Besitzern sind willkommen.</li>
-  <li><b>TeensyROM</b> (Modul mit Teensy 4.1) – <b>ungetestet</b>: gebaut nach der Protokoll-Beschreibung des Herstellers,
-    ohne echtes Gerät. Am TeensyROM <b>„Enable TCP Listener“</b> einschalten und die Adresse von Hand eintragen (Port 2112,
+  <li><b>TeensyROM</b> (Modul mit Teensy 4.1): Starten und Scannen von Nutzern bestätigt, <b>Firmware ab 0.9</b>
+    (mit 0.7 ging es nicht). Am TeensyROM <b>„Enable TCP Listener“</b> einschalten und die Adresse von Hand eintragen (Port 2112,
     „Im Netz suchen“ findet ihn nicht). Startordner auf der SD-Karte (<code>/SD/Breadbin</code>) oder dem USB-Stick
     (<code>/USB/Breadbin</code>); Module über 850 KB nur von SD. Startbar: PRG, P00, T64 (erstes Programm), CRT und
     Disketten mit <i>einer</i> Programmdatei (Breadbin schickt diese als PRG). Mehrteilige Disk-Spiele, G64 und TAP gehen
@@ -126,7 +127,7 @@ sich anklicken. <b>„Im Netz suchen“</b> öffnet die Suche bei CSDb, GameBase
   <li><b>⏻</b> schaltet ein bzw. aus. Einschalten klappt per Wake-on-WiFi, wenn am Gerät „Wake On Wi-Fi“
     an ist; ein ausgeschaltetes Gerät wird vor einem Start automatisch geweckt.</li>
   <li><b>■</b> (Spiel beenden) setzt den C64 auf dem Gerät zurück, ohne etwas Neues zu starten. Auf Ultimate und BMX
-    endet dabei auch ein laufendes Modul; bei BMC64 bleibt es stecken, TeensyROM kehrt in sein Menü zurück.</li>
+    endet dabei auch ein laufendes Modul (bei BMC64 ab 5.5.4, sonst bleibt es stecken); TeensyROM kehrt in sein Menü zurück.</li>
   <li>Hat das Gerät ein Netzwerk-Passwort, gehört es in „Bearbeiten“; es liegt im Schlüsselbund.</li>
   <li><b>Neue IP-Adresse:</b> Vergibt der Router einem Gerät eine andere Adresse, findet Breadbin es wieder – beim Ultimate
     über seine Kennung, sonst über die MAC-Adresse (beides merkt sich Breadbin, sobald das Gerät einmal erreichbar war).

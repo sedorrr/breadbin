@@ -12,6 +12,8 @@
 //! c64scan <db> --cleanup                    Übersicht zum Aufräumen (doppelt, beschädigt, ohne Angaben)
 //! c64scan <db> --csv <datei.csv>                   alles als CSV exportieren
 //! c64scan <db> --launch <host> <startordner> <suchtext|sha1>   ersten Treffer bzw. genau diesen Inhalt starten (Reset!)
+//! c64scan <db> --insert <host> <startordner> <suchtext|sha1>   Disk-Abbild nur einlegen (ohne Reset)
+//! c64scan <db> --stop <host>                 Spiel beenden wie der Knopf ■
 //! c64scan <db> --screenshot <host> <datei.png> [voll]   Bildschirmfoto über den Videostrom
 //! c64scan <db> --share-export <bilderordner> <datei.zip>   eigene Angaben als Austauschdatei
 //! c64scan <db> --share-import <bilderordner> <datei.zip|ordner>   Austauschdatei/Datenordner einlesen
@@ -28,7 +30,7 @@
 //!
 //! Ein Ordner kann auch auf einem Ultimate-Gerät liegen: `ftp://192.0.2.168/USB2/Spiele`,
 //! oder auf einem BMC64: `bmc64://192.0.2.170/SD/Spiele`, auf einem TeensyROM:
-//! `teensyrom://192.0.2.80/SD/Spiele` oder auf einem BMX: `bmx://192.0.2.90/USER/disks/Spiele` (beide ungetestet).
+//! `teensyrom://192.0.2.80/SD/Spiele` oder auf einem BMX: `bmx://192.0.2.90/USER/disks/Spiele`.
 
 use anyhow::{Context, Result};
 use breadbin_core::{db, ftp, launch, power, scan};
@@ -153,6 +155,17 @@ fn main() -> Result<()> {
     if rest.first().map(String::as_str) == Some("--screenshot") {
         let (host, out) = (&rest[1], &rest[2]);
         let t = std::time::Instant::now();
+        if breadbin_core::bmc64::quick_status(host, "").is_some() {
+            let png = breadbin_core::bmc64::Bmc64::new(host, "")
+                .screenshot_png(rest.get(3).map(String::as_str) != Some("voll"))?;
+            std::fs::write(out, &png)?;
+            println!(
+                "{out}: von BMC64 in {:.1} s, {} Byte PNG",
+                t.elapsed().as_secs_f64(),
+                png.len()
+            );
+            return Ok(());
+        }
         if breadbin_core::bmx::quick_status(host, "").is_some() {
             let png = breadbin_core::bmx::Bmx::new(host, "")
                 .screenshot_png(rest.get(3).map(String::as_str) != Some("voll"))?;
@@ -357,6 +370,25 @@ fn main() -> Result<()> {
         let mut conn = conn;
         let r = breadbin_core::share::import(&mut conn, Path::new(&rest[1]), Path::new(&rest[2]))?;
         println!("{r:?}");
+        return Ok(());
+    }
+
+    // --stop <host>: „Spiel beenden“ wie der Knopf ■ (Reset, Modul ab)
+    if rest.first().map(String::as_str) == Some("--stop") && rest.len() >= 2 {
+        let host = &rest[1];
+        let dev = launch::Device {
+            id: 0,
+            name: host.clone(),
+            host: host.clone(),
+            product: String::new(),
+            upload_dir: String::new(),
+            wifi_mac: String::new(),
+            kind: device_kind(host),
+            unique_id: String::new(),
+            mac: String::new(),
+        };
+        launch::stop_game(&dev, "")?;
+        println!("Spiel beendet: {host}");
         return Ok(());
     }
 

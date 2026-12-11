@@ -10,8 +10,9 @@
 //! - Der Server bedient eine Verbindung zur Zeit: alles nacheinander.
 //! - `POST /api/reset` (Hard Reset, für „Spiel beenden“) am Pi 3B+ geprüft (2026-11-24): PRG endet beim
 //!   Startbildschirm, ein per Autostart gestartetes Modul startet danach wieder.
-//! - Autostart setzt die Maschine immer zurück; Diskwechsel ohne Neustart, Bildschirmfoto und
-//!   Modul-Auswerfen gibt es nicht.
+//! - Autostart setzt die Maschine immer zurück. Diskwechsel ohne Neustart und Modul-Auswerfen gibt
+//!   es ab 5.5.4, das Bildschirmfoto (`POST /api/screen-capture`) ab 5.6.1 – am Pi 3B+ geprüft
+//!   (2026-12-05: 384 × 240, Zuschnitt auf 320 × 200 passt, Datei auf der Karte wieder gelöscht).
 //! - 5.5.0 bricht größere Uploads oft mit 400 „upload truncated“ ab (behoben ab 5.5.1): wiederholen.
 //! - Dateinamen nur ASCII (Breadbin legt ohnehin `Titel_1234abcd.ext` an).
 
@@ -27,6 +28,10 @@ use std::time::Duration;
 /// Älteste Fassung, mit der Uploads zuverlässig klappen.
 const MIN_GOOD_VERSION: (u32, u32, u32) = (5, 5, 1);
 
+/// API-Fassung, für die Breadbin geschrieben ist (`api_version` in `/api/status`, siehe `docs/API.md` im
+/// BMC64-Repository). Höhere Fassungen dürfen inkompatibel sein.
+pub const API_VERSION: u32 = 1;
+
 #[derive(Debug, Clone, Serialize, Default, PartialEq)]
 pub struct Status {
     pub version: String,
@@ -36,6 +41,27 @@ pub struct Status {
     pub model: String,
     /// Endungen, die diese Maschine per Autostart starten kann (klein geschrieben).
     pub run: Vec<String>,
+    /// `api_version` aus `/api/status`; `None` bei BMC64 bis 5.5.3 (= Fassung 1 ohne die Neuerungen von 5.5.4).
+    pub api_version: Option<u32>,
+    /// `caps.cart_detach`: Modul lässt sich über `POST /api/cart/detach` abziehen (ab 5.5.4).
+    pub cart_detach: bool,
+    /// Pfad des Disk-Abbilds in Laufwerk 8 als `/VOL/pfad`, leer ohne Diskette (ab 5.5.4).
+    pub drive8: String,
+    /// Pfad des eingelegten Moduls als `/VOL/pfad`, leer ohne Modul (ab 5.5.4).
+    pub cart: String,
+}
+
+/// `{"vol":"SD","path":"/a/b.d64"}` → `/SD/a/b.d64`; leer, wenn nichts eingelegt ist.
+fn media_path(v: &Value) -> String {
+    let vol = v["vol"].as_str().unwrap_or("");
+    let path = v["path"].as_str().unwrap_or("");
+    if path.is_empty() {
+        String::new()
+    } else if vol.is_empty() {
+        path.to_string()
+    } else {
+        format!("/{vol}/{}", path.trim_start_matches('/'))
+    }
 }
 
 impl Status {
@@ -56,7 +82,20 @@ impl Status {
                         .collect()
                 })
                 .unwrap_or_default(),
+            api_version: v["api_version"].as_u64().map(|n| n as u32),
+            cart_detach: v["caps"]["cart_detach"].as_bool().unwrap_or(false),
+            drive8: v["drives"]
+                .as_array()
+                .and_then(|a| a.iter().find(|d| d["unit"].as_u64() == Some(8)))
+                .map(media_path)
+                .unwrap_or_default(),
+            cart: media_path(&v["cart"]),
         })
+    }
+
+    /// Kann Disketten ohne Neustart einlegen (`POST /api/drive/attach`, ab BMC64 5.5.4).
+    pub fn can_attach(&self) -> bool {
+        self.api_version.is_some()
     }
 
     /// Produktname für die Geräteliste.
@@ -86,10 +125,28 @@ pub fn hints(st: &Status) -> Vec<String> {
             st.machine
         ));
     }
-    out.push(tr!(
-        "BMC64 kann keine Diskette ohne Neustart wechseln und liefert keine Bildschirmfotos. Ein eingelegtes Modul bleibt beim nächsten Start stecken – im BMC64-Menü entfernen.",
-        "BMC64 cannot swap disks without a restart and provides no screenshots. An inserted cartridge stays in for the next launch – remove it in the BMC64 menu."
-    ));
+    if st.api_version.is_some_and(|v| v > API_VERSION) {
+        out.push(tr!(
+            "BMC64 {} hat eine neuere Schnittstelle, als Breadbin kennt – falls etwas nicht klappt, bitte Breadbin aktualisieren.",
+            "BMC64 {} has a newer interface than Breadbin knows – if something does not work, please update Breadbin.",
+            st.version
+        ));
+    }
+    if st.can_attach() {
+        if version_tuple(&st.version).is_some_and(|v| v < (5, 6, 1)) {
+            out.push(tr!(
+                "BMC64 {} liefert keine Bildschirmfotos (ab 5.6.1).",
+                "BMC64 {} provides no screenshots (5.6.1 or later can).",
+                st.version
+            ));
+        }
+    } else {
+        out.push(tr!(
+            "BMC64 {} kann keine Diskette ohne Neustart wechseln (ab 5.5.4) und liefert keine Bildschirmfotos. Ein eingelegtes Modul bleibt beim nächsten Start stecken – im BMC64-Menü entfernen.",
+            "BMC64 {} cannot swap disks without a restart (5.5.4 or later can) and provides no screenshots. An inserted cartridge stays in for the next launch – remove it in the BMC64 menu.",
+            st.version
+        ));
+    }
     out
 }
 
@@ -384,10 +441,110 @@ impl Bmc64 {
     }
 
     /// Hard Reset der Emulation (`POST /api/reset`). Ein per Autostart eingelegtes Modul bleibt
-    /// stecken – BMC64 kann es über die Weboberfläche nicht auswerfen.
+    /// stecken; abziehen geht erst ab 5.5.4 (`detach_cartridge`).
     pub fn reset(&self) -> Result<()> {
         self.call("POST", "/api/reset", &[], Body::None, false, 64 * 1024)
             .map(|_| ())
+    }
+
+    /// Legt ein Disk-Abbild in Laufwerk 8 ein, ohne Reset (`POST /api/drive/attach`, ab 5.5.4).
+    /// BMC64 nimmt den Auftrag nur an (202); danach prüft Breadbin über `/api/status`, ob die
+    /// Diskette wirklich in Laufwerk 8 liegt.
+    pub fn attach_disk(&self, path: &str) -> Result<()> {
+        let (vol, p) = split_vol(path)?;
+        let mut tries = 0;
+        loop {
+            let (status, data, _) = self.request(
+                "POST",
+                "/api/drive/attach",
+                &[("unit", "8"), ("vol", vol), ("path", &p)],
+                Body::None,
+                true,
+                64 * 1024,
+            )?;
+            // 503: schon vier Laufwerks-/Modulaufträge in der Warteschlange – kurz warten.
+            if status == 503 && tries < 5 {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(400));
+                continue;
+            }
+            if !(200..300).contains(&status) {
+                return Err(status_error(status, &data));
+            }
+            break;
+        }
+        let want = format!("/{vol}/{}", p.trim_start_matches('/'));
+        for _ in 0..20 {
+            std::thread::sleep(Duration::from_millis(250));
+            if let Ok(st) = self.status()
+                && st.drive8.eq_ignore_ascii_case(&want)
+            {
+                return Ok(());
+            }
+        }
+        bail!(tr!(
+            "BMC64 hat die Diskette nicht in Laufwerk 8 übernommen – ist Laufwerk 8 im BMC64-Menü eingeschaltet?",
+            "BMC64 did not take the disk into drive 8 – is drive 8 enabled in the BMC64 menu?"
+        ))
+    }
+
+    /// Zieht das Modul ab (`POST /api/cart/detach`, ab 5.5.4). VICE setzt dabei meist zurück.
+    pub fn detach_cartridge(&self) -> Result<()> {
+        self.call("POST", "/api/cart/detach", &[], Body::None, true, 64 * 1024)
+            .map(|_| ())
+    }
+
+    /// Bildschirmfoto als PNG (`POST /api/screen-capture`, ab 5.6.1). BMC64 speichert das Bild
+    /// ungeskaliert auf der Karte; Breadbin holt es ab, löscht es dort wieder und schneidet bei
+    /// `crop` den Rahmen ab (320 × 200), sonst bleibt das Bild samt Rahmen, wie BMC64 es zeigt.
+    pub fn screenshot_png(&self, crop: bool) -> Result<Vec<u8>> {
+        let (status, data, _) = self.request(
+            "POST",
+            "/api/screen-capture",
+            &[],
+            Body::None,
+            true,
+            64 * 1024,
+        )?;
+        match status {
+            200..=299 => {}
+            404 => bail!(tr!(
+                "Bildschirmfotos kann BMC64 erst ab Fassung 5.6.1.",
+                "BMC64 can take screenshots only from version 5.6.1."
+            )),
+            409 => bail!(tr!(
+                "BMC64 nimmt gerade schon ein Bildschirmfoto auf – bitte gleich noch einmal versuchen.",
+                "BMC64 is already taking a screenshot – please try again in a moment."
+            )),
+            504 => bail!(tr!(
+                "BMC64 hat das Bildschirmfoto nicht rechtzeitig aufgenommen (ist das BMC64-Menü offen?).",
+                "BMC64 did not take the screenshot in time (is the BMC64 menu open?)."
+            )),
+            _ => return Err(status_error(status, &data)),
+        }
+        let v: Value = serde_json::from_slice(&data).map_err(|e| {
+            anyhow!(tr!(
+                "Unerwartete Antwort von BMC64: {e}",
+                "Unexpected answer from BMC64: {e}"
+            ))
+        })?;
+        let path = v["path"].as_str().unwrap_or("");
+        if path.is_empty() {
+            bail!(tr!(
+                "BMC64 nennt keinen Ort für das Bildschirmfoto.",
+                "BMC64 names no location for the screenshot."
+            ));
+        }
+        let full = format!(
+            "/{}/{}",
+            v["vol"].as_str().filter(|s| !s.is_empty()).unwrap_or("SD"),
+            path.trim_start_matches('/')
+        );
+        let png = self.download(&full, 16 << 20);
+        // Auf der Karte nicht sammeln lassen – auch wenn das Holen scheiterte.
+        let _ = self.delete(&full);
+        let img = image::load_from_memory_with_format(&png?, image::ImageFormat::Png)?.to_rgb8();
+        capture_to_png(&img, crop)
     }
 
     pub fn delete(&self, path: &str) -> Result<()> {
@@ -433,6 +590,29 @@ impl Bmc64 {
             .iter()
             .any(|e| e.is_dir && e.name.eq_ignore_ascii_case(name)))
     }
+}
+
+/// Bildschirm (320 × 200) im BMC64-Foto. Das Foto ist das angezeigte Bild nach `scaling_params` in
+/// `cmdline.txt`: ein mittiger Ausschnitt des PAL-Rahmens 384 × 272 (Bildschirm dort ab 32/35), 1:1.
+/// Am Pi 3B+ mit 5.6.1 in der Grundeinstellung 384 × 240 → Bildschirm ab 32/19 (gemessen).
+fn screen_rect(w: u32, h: u32) -> Option<(u32, u32)> {
+    if w < 320 || h < 200 {
+        return None;
+    }
+    let x = (32 - (384 - w as i64) / 2).clamp(0, w as i64 - 320);
+    let y = (35 - (272 - h as i64) / 2).clamp(0, h as i64 - 200);
+    Some((x as u32, y as u32))
+}
+
+fn capture_to_png(img: &image::RgbImage, crop: bool) -> Result<Vec<u8>> {
+    let (w, h) = img.dimensions();
+    let out = match screen_rect(w, h) {
+        Some((x, y)) if crop => image::imageops::crop_imm(img, x, y, 320, 200).to_image(),
+        _ => img.clone(),
+    };
+    let mut buf = std::io::Cursor::new(Vec::new());
+    out.write_to(&mut buf, image::ImageFormat::Png)?;
+    Ok(buf.into_inner())
 }
 
 fn status_error(status: u16, body: &[u8]) -> anyhow::Error {
@@ -514,6 +694,8 @@ mod tests {
         assert_eq!(st.run, ["d64", "prg", "crt"]);
         assert_eq!(st.product(), "BMC64 (Raspberry Pi 3 Model B+)");
         assert_eq!(hints(&st).len(), 1, "nur der allgemeine Hinweis");
+        assert!(!st.can_attach());
+        assert!(st.drive8.is_empty() && st.cart.is_empty());
         let alt = Status {
             version: "5.5.0".into(),
             machine: "C128".into(),
@@ -523,5 +705,233 @@ mod tests {
         assert!(Status::from_json(&serde_json::json!({"hostname":"router"})).is_none());
         assert_eq!(version_tuple("5.5"), Some((5, 5, 0)));
         assert_eq!(version_tuple("v5.5.2-beta"), Some((5, 5, 2)));
+    }
+
+    #[test]
+    fn status_ab_554() {
+        let v: Value = serde_json::from_str(
+            r#"{"api_version":1,"hostname":"bmc64","version":"5.5.4","machine":"C64","model":"Pi",
+                "caps":{"run":["d64"],"cart_detach":true},
+                "drives":[{"unit":8,"vol":"SD","path":"/games/elite.d64"},{"unit":9,"vol":"","path":""}],
+                "cart":{"vol":"USB","path":"/carts/ar.crt"}}"#,
+        )
+        .unwrap();
+        let st = Status::from_json(&v).unwrap();
+        assert!(st.can_attach() && st.cart_detach);
+        assert_eq!(st.drive8, "/SD/games/elite.d64");
+        assert_eq!(st.cart, "/USB/carts/ar.crt");
+        assert_eq!(hints(&st).len(), 1);
+        let neu = Status {
+            api_version: Some(2),
+            ..st
+        };
+        assert_eq!(hints(&neu).len(), 2, "Hinweis auf neuere Schnittstelle");
+    }
+
+    /// Schein-BMC64 nach `docs/API.md`: Status, Einlegen, Modul abziehen, Bildschirmfoto (nur mit `shots`).
+    /// (`drive8`, `cart`, Laufwerk 8 eingeschaltet, Aufrufe)
+    type MockState = std::sync::Arc<std::sync::Mutex<(String, String, bool, Vec<String>)>>;
+
+    struct Mock {
+        addr: String,
+        state: MockState,
+    }
+
+    /// Bild wie von BMC64 5.6.1 (am Pi 3B+ gemessen): 384 × 240, hellblauer Rahmen, schwarzer
+    /// Bildschirm ab 32/19.
+    fn capture_png() -> Vec<u8> {
+        let img = image::RgbImage::from_fn(384, 240, |x, y| {
+            if (32..352).contains(&x) && (19..219).contains(&y) {
+                image::Rgb([0, 0, 0])
+            } else {
+                image::Rgb([0x6c, 0x5e, 0xb5])
+            }
+        });
+        let mut buf = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut buf, image::ImageFormat::Png).unwrap();
+        buf.into_inner()
+    }
+
+    fn mock(drive_on: bool) -> Mock {
+        mock_with(drive_on, true)
+    }
+
+    fn mock_with(drive_on: bool, shots: bool) -> Mock {
+        use std::io::{BufRead, BufReader, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap().to_string();
+        let state = std::sync::Arc::new(std::sync::Mutex::new((
+            String::new(),
+            "/carts/ar.crt".to_string(),
+            drive_on,
+            Vec::new(),
+        )));
+        let st = state.clone();
+        std::thread::spawn(move || {
+            for mut s in l.incoming().flatten() {
+                let mut r = BufReader::new(s.try_clone().unwrap());
+                let mut line = String::new();
+                r.read_line(&mut line).unwrap();
+                let mut web = false;
+                loop {
+                    let mut h = String::new();
+                    r.read_line(&mut h).unwrap();
+                    if h.trim().is_empty() {
+                        break;
+                    }
+                    web |= h.to_ascii_lowercase().starts_with("x-bmc64-web: 1");
+                }
+                let target = line.split(' ').nth(1).unwrap_or("").to_string();
+                let (path, query) = target.split_once('?').unwrap_or((&target, ""));
+                let q = |k: &str| {
+                    query
+                        .split('&')
+                        .find_map(|kv| kv.strip_prefix(&format!("{k}=")))
+                        .unwrap_or("")
+                        .replace("%2F", "/")
+                };
+                let mut g = st.lock().unwrap();
+                g.3.push(path.to_string());
+                let (code, body): (u16, Vec<u8>) = match path {
+                    "/api/status" => (
+                        200,
+                        serde_json::json!({"api_version":1,"hostname":"bmc64","version":"5.5.4",
+                            "machine":"C64","caps":{"run":["d64"],"cart_detach":true},
+                            "drives":[{"unit":8,"vol": if g.0.is_empty() {""} else {"SD"},"path":g.0}],
+                            "cart":{"vol": if g.1.is_empty() {""} else {"SD"},"path":g.1}})
+                        .to_string()
+                        .into_bytes(),
+                    ),
+                    "/api/drive/attach" | "/api/cart/detach" | "/api/screen-capture" if !web => {
+                        (403, b"header".to_vec())
+                    }
+                    "/api/screen-capture" if shots => (
+                        200,
+                        br#"{"ok":true,"vol":"SD","path":"/screencaptures/C64/000001-c64.png","name":"000001-c64.png"}"#
+                            .to_vec(),
+                    ),
+                    "/api/fs/download" if q("path") == "/screencaptures/C64/000001-c64.png" => {
+                        assert_eq!(q("vol"), "SD");
+                        (200, capture_png())
+                    }
+                    "/api/fs/delete" => {
+                        assert_eq!(q("path"), "/screencaptures/C64/000001-c64.png");
+                        (200, b"{}".to_vec())
+                    }
+                    "/api/drive/attach" => {
+                        assert_eq!(q("unit"), "8");
+                        assert_eq!(q("vol"), "SD");
+                        if g.2 {
+                            g.0 = q("path");
+                        }
+                        (202, Vec::new())
+                    }
+                    "/api/cart/detach" => {
+                        g.1.clear();
+                        (202, Vec::new())
+                    }
+                    _ => (404, b"no such file".to_vec()),
+                };
+                drop(g);
+                let _ = write!(
+                    s,
+                    "HTTP/1.1 {code} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = s.write_all(&body);
+            }
+        });
+        Mock { addr, state }
+    }
+
+    #[test]
+    fn einlegen_und_modul_abziehen() {
+        let m = mock(true);
+        let c = Bmc64::new(&m.addr, "");
+        let st = c.status().unwrap();
+        assert!(st.can_attach());
+        assert_eq!(st.cart, "/SD/carts/ar.crt");
+        c.attach_disk("/SD/breadbin/Spiel_1234abcd.d64").unwrap();
+        assert_eq!(
+            c.status().unwrap().drive8,
+            "/SD/breadbin/Spiel_1234abcd.d64"
+        );
+        c.detach_cartridge().unwrap();
+        assert!(c.status().unwrap().cart.is_empty());
+
+        // Laufwerk 8 im Menü aus: BMC64 nimmt den Auftrag an, die Diskette landet aber nicht im Laufwerk.
+        let aus = mock(false);
+        let err = Bmc64::new(&aus.addr, "")
+            .attach_disk("/SD/x.d64")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("Laufwerk 8") || err.contains("drive 8"),
+            "{err}"
+        );
+        assert!(
+            aus.state
+                .lock()
+                .unwrap()
+                .3
+                .iter()
+                .filter(|p| *p == "/api/status")
+                .count()
+                >= 10
+        );
+    }
+
+    #[test]
+    fn bildschirm_im_bmc64_bild() {
+        assert_eq!(screen_rect(384, 240), Some((32, 19)));
+        assert_eq!(screen_rect(384, 272), Some((32, 35)));
+        assert_eq!(screen_rect(320, 200), Some((0, 0)));
+        assert_eq!(screen_rect(352, 232), Some((16, 15)));
+        assert_eq!(screen_rect(160, 100), None);
+    }
+
+    #[test]
+    fn bildschirmfoto_holen_und_loeschen() {
+        let m = mock(true);
+        let c = Bmc64::new(&m.addr, "");
+        let decode = |png: &[u8]| image::load_from_memory(png).unwrap().to_rgb8();
+        let innen = decode(&c.screenshot_png(true).unwrap());
+        assert_eq!(innen.dimensions(), (320, 200));
+        assert_eq!(
+            innen.get_pixel(160, 100).0,
+            [0, 0, 0],
+            "nur der Bildschirm, ohne Rahmen"
+        );
+        assert_eq!(innen.get_pixel(0, 0).0, [0, 0, 0]);
+        assert_eq!(innen.get_pixel(319, 199).0, [0, 0, 0]);
+        let voll = decode(&c.screenshot_png(false).unwrap());
+        assert_eq!(voll.dimensions(), (384, 240));
+        assert_eq!(
+            voll.get_pixel(2, 2).0,
+            [0x6c, 0x5e, 0xb5],
+            "schwarzer Bildschirm bleibt mit Rahmen"
+        );
+        let calls = m.state.lock().unwrap().3.clone();
+        assert_eq!(
+            calls.iter().filter(|p| *p == "/api/fs/delete").count(),
+            2,
+            "{calls:?}"
+        );
+
+        // Ältere Fassung ohne `/api/screen-capture` (404): verständlicher Hinweis, nichts geholt.
+        let alt = mock_with(true, false);
+        let err = Bmc64::new(&alt.addr, "")
+            .screenshot_png(true)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("5.6.1"), "{err}");
+        assert!(
+            !alt.state
+                .lock()
+                .unwrap()
+                .3
+                .iter()
+                .any(|p| p.starts_with("/api/fs/"))
+        );
     }
 }

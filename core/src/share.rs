@@ -139,6 +139,8 @@ pub struct ImportReport {
     pub errors: Vec<String>,
     /// Erstellungszeit des eingelesenen Stands (Unix-Zeit, aus dem Kopf).
     pub created: i64,
+    /// Davon eigene Einträge, deren leere Felder (oder fehlende Bilder) aus den Gemeinschaftsdaten ergänzt wurden.
+    pub filled: usize,
 }
 
 fn now() -> i64 {
@@ -204,16 +206,21 @@ pub type Shareable = (SharedGame, Vec<(String, String)>);
 
 /// Die eigenen Angaben, die geteilt werden: selbst geschrieben (`own`), nicht bearbeitete ScreenScraper-Angaben.
 pub fn shareable(conn: &Connection) -> Result<Vec<Shareable>> {
+    shareable_where(conn, None)
+}
+
+/// Wie [`shareable`], mit `only` nur dieser eine Inhalt.
+fn shareable_where(conn: &Connection, only: Option<&str>) -> Result<Vec<Shareable>> {
     let mut st = conn.prepare(
         "SELECT c.sha1, c.md5, c.crc32, c.size, c.format, m.title, m.year, m.publisher, m.developer,
                 m.genres, m.players, m.synopsis, m.game_id, m.synopsis_en, m.kind, m.grp, m.party, m.place
          FROM metadata m JOIN contents c ON c.sha1 = m.sha1
-         WHERE m.provider = ? AND m.status = 'ok'
+         WHERE m.provider = ?1 AND m.status = 'ok' AND (?2 IS NULL OR m.sha1 = ?2)
          ORDER BY c.sha1",
     )?;
     let opt = |s: Option<String>| s.unwrap_or_default();
     let games: Vec<SharedGame> = st
-        .query_map([PROVIDER_OWN], |r| {
+        .query_map(params![PROVIDER_OWN, only], |r| {
             Ok(SharedGame {
                 version: VERSION,
                 sha1: r.get(0)?,
@@ -366,6 +373,129 @@ pub fn fingerprint((g, imgs): &Shareable) -> String {
         h.update(format!("\n{kind}={file}"));
     }
     hex::encode(h.finalize())
+}
+
+/// Vergleichsform eines Eintrags: was beim Abgleich mit dem Gemeinschaftsstand zählt. Genres abgebildet, Texte
+/// getrimmt, Art ohne „game“, Bilder als Art → Kurzprüfsumme mit Endung (eigene Bilder heißen `own_<16 hex>.<ext>`,
+/// Bilder im Austauschformat `images/<ab>/<40 hex>.<ext>`).
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Compare {
+    title: String,
+    year: String,
+    publisher: String,
+    developer: String,
+    genres: String,
+    players: String,
+    de: String,
+    en: String,
+    kind: String,
+    group: String,
+    party: String,
+    place: Option<u32>,
+    images: BTreeMap<String, String>,
+}
+
+impl Compare {
+    fn from_game(g: &SharedGame, images: BTreeMap<String, String>) -> Self {
+        let t = |s: &str| s.trim().to_string();
+        let (de, en) = texts_of(g);
+        Compare {
+            title: t(&g.title),
+            year: t(&g.year),
+            publisher: t(&g.publisher),
+            developer: t(&g.developer),
+            genres: crate::metadata::normalize_genres(&g.genres.join(", ")),
+            players: t(&g.players),
+            de: de.unwrap_or_default(),
+            en: en.unwrap_or_default(),
+            kind: crate::db::normalize_kind(&g.kind).unwrap_or_default(),
+            group: t(&g.group),
+            party: t(&g.party),
+            place: g.place,
+            images,
+        }
+    }
+
+    /// Eingelesener Gemeinschaftseintrag (Bildpfade im Austauschformat).
+    fn of_shared(g: &SharedGame) -> Self {
+        let images = g
+            .images
+            .iter()
+            .chain(&g.more_images)
+            .filter_map(|(k, p)| {
+                let ext = check_image_path(p)?;
+                let hash = p.rsplit('/').next()?.split('.').next()?;
+                Some((k.clone(), format!("{}.{ext}", &hash[..16])))
+            })
+            .collect();
+        Self::from_game(g, images)
+    }
+
+    /// Eigener Eintrag (Bilder im Bilderordner).
+    fn of_own((g, imgs): &Shareable) -> Self {
+        let images = imgs
+            .iter()
+            .map(|(k, f)| (k.clone(), f.strip_prefix("own_").unwrap_or(f).to_string()))
+            .collect();
+        Self::from_game(g, images)
+    }
+
+    /// Steht alles, was hier ausgefüllt ist, genauso in `other`? (Leere Felder zählen nicht.)
+    fn covered_by(&self, other: &Compare) -> bool {
+        let f = |a: &str, b: &str| a.is_empty() || a == b;
+        f(&self.title, &other.title)
+            && f(&self.year, &other.year)
+            && f(&self.publisher, &other.publisher)
+            && f(&self.developer, &other.developer)
+            && f(&self.genres, &other.genres)
+            && f(&self.players, &other.players)
+            && f(&self.de, &other.de)
+            && f(&self.en, &other.en)
+            && f(&self.kind, &other.kind)
+            && f(&self.group, &other.group)
+            && f(&self.party, &other.party)
+            && (self.place.is_none() || self.place == other.place)
+            && self
+                .images
+                .iter()
+                .all(|(k, v)| other.images.get(k) == Some(v))
+    }
+}
+
+/// Gemeinschaftsstand eines Inhalts aus dem zuletzt eingelesenen Stand.
+fn community_of(conn: &Connection, sha1: &str) -> Result<Option<Compare>> {
+    let cmp: Option<String> = conn
+        .query_row("SELECT cmp FROM community WHERE sha1 = ?", [sha1], |r| {
+            r.get(0)
+        })
+        .optional()?;
+    Ok(cmp.and_then(|c| serde_json::from_str(&c).ok()))
+}
+
+/// Lässt Spiele weg, deren eigene Angaben die Gemeinschaftsdaten schon vollständig enthalten (Einsenden brächte
+/// nichts Neues). Gibt die übrigen und die Zahl der weggelassenen zurück.
+pub fn without_known(conn: &Connection, games: Vec<Shareable>) -> Result<(Vec<Shareable>, usize)> {
+    let mut out = Vec::with_capacity(games.len());
+    let mut known = 0;
+    for s in games {
+        match community_of(conn, &s.0.sha1)? {
+            Some(c) if Compare::of_own(&s).covered_by(&c) => known += 1,
+            _ => out.push(s),
+        }
+    }
+    Ok((out, known))
+}
+
+/// Was „Beitrag einsenden“ schickt: nur Neues und Geändertes (oder mit `all` alle eigenen Einträge), jeweils ohne
+/// das, was die Gemeinschaftsdaten schon enthalten.
+pub fn submittable(conn: &Connection, all: bool) -> Result<Vec<Shareable>> {
+    let games = if all {
+        shareable(conn)?
+    } else {
+        pending_submission(conn)?
+    };
+    Ok(without_known(conn, games)?.0)
 }
 
 /// Zu teilende Spiele, die noch nicht oder in anderer Fassung eingesandt wurden.
@@ -745,7 +875,7 @@ pub fn submit(
             "Address must start with https://"
         )
     );
-    let games = pending_submission(conn)?;
+    let games = submittable(conn, false)?;
     ensure!(!games.is_empty(), nothing_new());
     // Große Mengen (z. B. nach dem Ergänzen englischer Texte) in mehrere Beiträge aufteilen; jeder angenommene Teil
     // gilt sofort als eingesandt, ein Fehler später schickt beim nächsten Mal nur den Rest.
@@ -1286,6 +1416,89 @@ fn check_game(g: &SharedGame) -> Result<()> {
 /// früher übernommene werden aktualisiert. Bilder von ScreenScraper bleiben für Bildarten stehen,
 /// die die Gemeinschaft nicht liefert. Angaben zu Dateien, die (noch) nicht in der Sammlung liegen,
 /// werden mit gespeichert und erscheinen, sobald die Datei gescannt ist.
+/// Liest die Bilder eines eingelesenen Spiels (nur die Arten, für die `want` ja sagt) und prüft, dass sie zur Endung
+/// passen.
+fn read_images(
+    src: &mut Source,
+    g: &SharedGame,
+    want: impl Fn(&str) -> bool,
+) -> Result<Vec<(String, Vec<u8>, String)>> {
+    let mut images = Vec::new();
+    for (kind, p) in g.images.iter().chain(&g.more_images) {
+        if !want(kind) {
+            continue;
+        }
+        let ext = check_image_path(p).unwrap_or_default();
+        let data = src.read(p, MAX_IMAGE)?;
+        let fits = matches!(
+            (image::guess_format(&data), ext),
+            (Ok(image::ImageFormat::Png), "png")
+                | (Ok(image::ImageFormat::Jpeg), "jpg")
+                | (Ok(image::ImageFormat::Gif), "gif")
+                | (Ok(image::ImageFormat::WebP), "webp")
+        );
+        ensure!(
+            fits,
+            tr!(
+                "{p} ist kein passendes Bild",
+                "{p} is not a matching picture"
+            )
+        );
+        images.push((kind.clone(), data, ext.to_string()));
+    }
+    Ok(images)
+}
+
+/// Eigener Eintrag: leere Felder und fehlende Bildarten aus dem Gemeinschaftseintrag ergänzen; Ausgefülltes bleibt. Gibt zurück, ob sich etwas geändert hat.
+fn fill_own(
+    conn: &Connection,
+    src: &mut Source,
+    media_dir: &Path,
+    g: &SharedGame,
+    own: &Shareable,
+) -> Result<bool> {
+    let opt = |s: &str| Some(s.trim().to_string()).filter(|s| !s.is_empty());
+    let (de, en) = texts_of(g);
+    let genres = crate::metadata::normalize_genres(&g.genres.join(", "));
+    // Die Art bleibt: leer heißt beim eigenen Eintrag „Spiel“.
+    conn.execute(
+        "UPDATE metadata SET
+            title = COALESCE(NULLIF(TRIM(title), ''), ?2), synopsis = COALESCE(NULLIF(TRIM(synopsis), ''), ?3),
+            synopsis_en = COALESCE(NULLIF(TRIM(synopsis_en), ''), ?4), year = COALESCE(NULLIF(TRIM(year), ''), ?5),
+            publisher = COALESCE(NULLIF(TRIM(publisher), ''), ?6), developer = COALESCE(NULLIF(TRIM(developer), ''), ?7),
+            genres = COALESCE(NULLIF(TRIM(genres), ''), ?8), players = COALESCE(NULLIF(TRIM(players), ''), ?9),
+            grp = COALESCE(NULLIF(TRIM(grp), ''), ?10), party = COALESCE(NULLIF(TRIM(party), ''), ?11),
+            place = COALESCE(place, ?12)
+         WHERE sha1 = ?1",
+        params![
+            g.sha1,
+            opt(&g.title),
+            de,
+            en,
+            opt(&g.year),
+            opt(&g.publisher),
+            opt(&g.developer),
+            opt(&genres),
+            opt(&g.players),
+            opt(&g.group),
+            opt(&g.party),
+            g.place
+        ],
+    )?;
+    let have: std::collections::HashSet<&str> = own.1.iter().map(|(k, _)| k.as_str()).collect();
+    for (kind, data, ext) in read_images(src, g, |k| !have.contains(k))? {
+        metadata::set_own_image(
+            conn,
+            std::slice::from_ref(&g.sha1),
+            &kind,
+            Some((&data, &ext)),
+            media_dir,
+        )?;
+    }
+    let after = shareable_where(conn, Some(&g.sha1))?.pop();
+    Ok(after.is_some_and(|a| Compare::of_own(&a) != Compare::of_own(own)))
+}
+
 pub fn import(conn: &mut Connection, media_dir: &Path, path: &Path) -> Result<ImportReport> {
     let mut src = Source::open(path)?;
     let manifest: Manifest = serde_json::from_slice(&src.read(MANIFEST, MAX_JSON)?).context(
@@ -1330,6 +1543,11 @@ pub fn import(conn: &mut Connection, media_dir: &Path, path: &Path) -> Result<Im
                     "file name does not match the checksum"
                 )
             );
+            let cmp = Compare::of_shared(&g);
+            tx.execute(
+                "INSERT OR REPLACE INTO community(sha1, cmp) VALUES(?, ?)",
+                params![g.sha1, serde_json::to_string(&cmp)?],
+            )?;
             let existing: Option<(String, String, Option<String>)> = tx
                 .query_row(
                     "SELECT provider, status, game_id FROM metadata WHERE sha1 = ?",
@@ -1345,6 +1563,16 @@ pub fn import(conn: &mut Connection, media_dir: &Path, path: &Path) -> Result<Im
                     || provider == metadata::PROVIDER_MANUAL
                     || (provider.starts_with("screenscraper") && !prefer);
                 if keep {
+                    // Eigener Eintrag: leere Felder und fehlende Bilder aus den Gemeinschaftsdaten ergänzen (etwa Texte,
+                    // die die Prüfenden dem eigenen Beitrag später gegeben haben). Er bleibt eigen, damit spätere
+                    // eigene Bilder und Änderungen weiter eingesandt werden; was danach dem Gemeinschaftsstand
+                    // entspricht, lässt das Einsenden weg (`without_known`).
+                    if provider == PROVIDER_OWN
+                        && let Some(o) = shareable_where(&tx, Some(&g.sha1))?.pop()
+                        && fill_own(&tx, &mut src, media_dir, &g, &o)?
+                    {
+                        report.filled += 1;
+                    }
                     report.kept += 1;
                     return Ok(());
                 }
@@ -1358,26 +1586,7 @@ pub fn import(conn: &mut Connection, media_dir: &Path, path: &Path) -> Result<Im
                         .filter(|(p, s, _)| s == "ok" && p.starts_with("screenscraper"))
                         .and_then(|(_, _, id)| id.clone())
                 });
-            let mut images = Vec::new();
-            for (kind, p) in g.images.iter().chain(&g.more_images) {
-                let ext = check_image_path(p).unwrap_or_default();
-                let data = src.read(p, MAX_IMAGE)?;
-                let fits = matches!(
-                    (image::guess_format(&data), ext),
-                    (Ok(image::ImageFormat::Png), "png")
-                        | (Ok(image::ImageFormat::Jpeg), "jpg")
-                        | (Ok(image::ImageFormat::Gif), "gif")
-                        | (Ok(image::ImageFormat::WebP), "webp")
-                );
-                ensure!(
-                    fits,
-                    tr!(
-                        "{p} ist kein passendes Bild",
-                        "{p} is not a matching picture"
-                    )
-                );
-                images.push((kind.clone(), data, ext.to_string()));
-            }
+            let images = read_images(&mut src, &g, |_| true)?;
             let opt = |s: &str| Some(s.trim().to_string()).filter(|s| !s.is_empty());
             let genres = crate::metadata::normalize_genres(&g.genres.join(", "));
             // Bilder von ScreenScraper (`ss_…`) bleiben, bis die Gemeinschaft eins derselben Art liefert.
@@ -2008,6 +2217,141 @@ mod tests {
             submissions_to_check(&conn, true).unwrap().is_empty(),
             "im Bestand angekommen → fertig"
         );
+    }
+
+    /// Eigener Eintrag in `conn`, ausgeführt als Stand (Ordner im Repository-Aufbau); `edit` ändert das JSON wie
+    /// später die Prüfseite.
+    fn stand_aus_eigenem(
+        dir: &tempfile::TempDir,
+        conn: &Connection,
+        sha1: &str,
+        edit: impl Fn(&mut serde_json::Value),
+    ) -> std::path::PathBuf {
+        let out = dir.path().join("teilen.zip");
+        export(conn, &dir.path().join("media"), &out, "test").unwrap();
+        let repo = dir.path().join("stand");
+        zip::ZipArchive::new(std::fs::File::open(&out).unwrap())
+            .unwrap()
+            .extract(&repo)
+            .unwrap();
+        let path = repo.join(game_path(sha1));
+        let mut v: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        edit(&mut v);
+        std::fs::write(&path, serde_json::to_vec(&v).unwrap()).unwrap();
+        repo
+    }
+
+    #[test]
+    fn eigener_beitrag_bekommt_spaetere_gemeinschaftstexte() {
+        // Audit 2026-12-05 (S4, Beitrag 47): ohne Text eingesandt, auf der Prüfseite ergänzt. Beim nächsten Stand
+        // bekommt der eigene Eintrag den Text und geht nicht noch einmal hinaus.
+        let (dir, mut conn) = library(&["eigen.prg"]);
+        let media = dir.path().join("media");
+        let own = sha1_of(&conn, "eigen");
+        let m = metadata::OwnMeta {
+            title: "Space Gun".into(),
+            genres: "Platformer, Single Screen".into(),
+            ..Default::default()
+        };
+        metadata::save_own(&conn, std::slice::from_ref(&own), &m, false).unwrap();
+        metadata::set_own_image(
+            &conn,
+            std::slice::from_ref(&own),
+            "ss",
+            Some((&png(), "png")),
+            &media,
+        )
+        .unwrap();
+        assert_eq!(submittable(&conn, false).unwrap().len(), 1);
+        let repo = stand_aus_eigenem(&dir, &conn, &own, |v| {
+            v["synopsis"] = "Ergänzt auf der Prüfseite".into();
+            v["year"] = "1984".into();
+        });
+        let r = import(&mut conn, &media, &repo).unwrap();
+        assert_eq!(
+            (r.filled, r.kept, r.errors.len()),
+            (1, 1, 0),
+            "{:?}",
+            r.errors
+        );
+        let meta = db::details(&conn, &own).unwrap().meta.unwrap();
+        assert_eq!(meta.provider, PROVIDER_OWN, "bleibt eigen");
+        assert_eq!(meta.synopsis.as_deref(), Some("Ergänzt auf der Prüfseite"));
+        assert!(
+            submittable(&conn, true).unwrap().is_empty(),
+            "nichts Neues zu senden"
+        );
+        // Später ein eigenes Titelbild: das geht wieder hinaus.
+        let mut img = png();
+        img.push(0);
+        metadata::set_own_image(
+            &conn,
+            std::slice::from_ref(&own),
+            "sstitle",
+            Some((&img, "png")),
+            &media,
+        )
+        .unwrap();
+        assert_eq!(submittable(&conn, false).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn eigene_abweichung_bleibt_leeres_wird_ergaenzt() {
+        let (dir, mut conn) = library(&["eigen.prg"]);
+        let media = dir.path().join("media");
+        let own = sha1_of(&conn, "eigen");
+        let m = metadata::OwnMeta {
+            title: "Space Gun".into(),
+            publisher: "Eigen".into(),
+            ..Default::default()
+        };
+        metadata::save_own(&conn, std::slice::from_ref(&own), &m, false).unwrap();
+        let repo = stand_aus_eigenem(&dir, &conn, &own, |v| {
+            v["publisher"] = "Anders".into();
+            v["synopsis"] = "Text der Gemeinschaft".into();
+            v["genres"] = serde_json::json!(["Sport"]);
+        });
+        let r = import(&mut conn, &media, &repo).unwrap();
+        assert_eq!((r.kept, r.filled), (1, 1));
+        let meta = db::details(&conn, &own).unwrap().meta.unwrap();
+        assert_eq!(meta.provider, PROVIDER_OWN);
+        assert_eq!(meta.synopsis.as_deref(), Some("Text der Gemeinschaft"));
+        let row = db::details(&conn, &own).unwrap().row;
+        assert_eq!(
+            (row.publisher.as_deref(), row.genres.as_deref()),
+            (Some("Eigen"), Some("Sport"))
+        );
+        assert_eq!(
+            submittable(&conn, false).unwrap().len(),
+            1,
+            "die eigene Abweichung geht hinaus"
+        );
+    }
+
+    #[test]
+    fn bekanntes_wird_nicht_eingesandt() {
+        // Gleiche Angaben wie im Gemeinschaftsstand (auch wenn nur die Genre-Abbildung sich geändert hat): nichts senden.
+        let (_dir, conn) = library(&["eigen.prg"]);
+        let own = sha1_of(&conn, "eigen");
+        let m = metadata::OwnMeta {
+            title: "Space Gun".into(),
+            genres: "Platformer".into(),
+            ..Default::default()
+        };
+        metadata::save_own(&conn, std::slice::from_ref(&own), &m, false).unwrap();
+        let s = shareable(&conn).unwrap().pop().unwrap();
+        let mut g = s.0.clone();
+        g.genres = vec![crate::metadata::normalize_genres("Platformer")];
+        g.synopsis = "Mehr Text".into();
+        conn.execute(
+            "INSERT INTO community(sha1, cmp) VALUES(?, ?)",
+            params![own, serde_json::to_string(&Compare::of_shared(&g)).unwrap()],
+        )
+        .unwrap();
+        assert_eq!(pending_submission(&conn).unwrap().len(), 1);
+        assert!(submittable(&conn, false).unwrap().is_empty());
+        assert!(submittable(&conn, true).unwrap().is_empty());
     }
 
     #[test]

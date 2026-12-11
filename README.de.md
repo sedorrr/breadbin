@@ -63,7 +63,9 @@ Breadbin ist mit diesen Projekten geprüft:
 **BMC64 (Raspberry Pi)**
 - Spiele über die Weboberfläche von BMC64 hochladen und starten (Web UI, ab BMC64 5.5.1) – alle Formate einschließlich
   T64 und TAP; Ordner auf SD-Karte oder USB-Stick des Pi scannen, Spiele kopieren, Spielstände holen, PIN möglich
-- Mit BMC64 nicht möglich: Diskwechsel ohne Neustart, Bildschirmfotos, Ein-/Ausschalten
+- Diskwechsel ohne Neustart („Einlegen“, Laufwerk 8) und Abziehen eines steckenden Moduls ab BMC64 5.5.4
+- Bildschirmfotos ab BMC64 5.6.1
+- Mit BMC64 nicht möglich: Ein-/Ausschalten
 
 **BMX (Raspberry Pi 4/5/400)**
 - Spiele über die Remote API von BMX hochladen und starten (im BMX-Menü „Remote API“ einschalten, Passwort möglich):
@@ -72,10 +74,10 @@ Breadbin ist mit diesen Projekten geprüft:
 - Vom BMX-Entwickler geprüft. Startordner müssen unter
   `disks/`, `tapes/` oder `carts/` eines Laufwerks liegen (`/USER/disks/Breadbin`, ohne USER-Partition `/SYS/disks/Breadbin`). Nicht möglich: Ein-/Ausschalten
 
-**TeensyROM (ungetestet)**
+**TeensyROM (Firmware ab 0.9)**
 - Spiele über das TCP-Fernsteuerprotokoll des TeensyROM hochladen und starten (Port 2112, „Enable TCP Listener“):
   PRG, P00, T64, CRT und Disketten mit einer Programmdatei; Ordner auf SD-Karte oder USB-Stick scannen, Spiele kopieren
-- Ohne echtes Gerät gebaut – Rückmeldungen von Besitzern willkommen. Nicht möglich: mehrteilige Disk-Spiele, G64, TAP,
+- Starten und Scannen von Nutzern mit Firmware 0.9 bestätigt (mit 0.7 ging es nicht). Nicht möglich: mehrteilige Disk-Spiele, G64, TAP,
   Diskwechsel, Spielstände, Bildschirmfotos, Netzsuche
 
 **Emulator**
@@ -115,7 +117,7 @@ ersten Start:
   von PRG, D64, CRT und TAP, Spielstände, Kopieren
 - BMX auf Raspberry Pi 4/5: vom BMX-Entwickler unter Linux geprüft (Netzsuche, Start von PRG, D64, G64, TAP und CRT samt
   EasyFlash, Diskwechsel, Bildschirmfotos)
-- Noch nicht getestet: 1541 Ultimate II+ und TeensyROM (nur nach der Protokoll-Doku gebaut). Bandabbilder (TAP) lassen sich auf dem Ultimate nicht starten (auf BMC64, BMX und im Emulator schon).
+- 1541 Ultimate II+L (Firmware 3.15a) und TeensyROM (Firmware 0.9): Starten und Scannen von Nutzern bestätigt. Bandabbilder (TAP) lassen sich auf dem Ultimate nicht starten (auf BMC64, BMX und im Emulator schon).
 
 ## Lizenz
 

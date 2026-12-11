@@ -229,6 +229,10 @@ pub struct OwnMeta {
     pub group: String,
     pub party: String,
     pub place: String,
+    /// Mehrere markierte Spiele auf einmal: leere Felder lassen die vorhandenen Angaben jedes Spiels stehen, statt sie zu
+    /// löschen (der Dialog startet dann leer – sonst gingen Texte und Genres aller markierten Spiele verloren, und die
+    /// leeren Einträge würden als „eigene Angaben“ eingesandt).
+    pub keep_empty: bool,
 }
 
 /// Speichert eigene Angaben. Eine vorhandene ScreenScraper-Spielnummer bleibt erhalten, damit
@@ -249,6 +253,38 @@ pub fn save_own(conn: &Connection, sha1s: &[String], m: &OwnMeta, fresh: bool) -
             )
             .optional()?;
         let game_id = existing.as_ref().and_then(|(_, id)| id.clone());
+        let mut m = m.clone();
+        if m.keep_empty && existing.is_some() {
+            let old: [Option<String>; 12] = conn.query_row(
+                "SELECT title, synopsis, year, publisher, developer, genres, players, synopsis_en, kind, grp, party,
+                        CAST(place AS TEXT) FROM metadata WHERE sha1 = ?",
+                [sha1],
+                |r| {
+                    Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?,
+                        r.get(8)?, r.get(9)?, r.get(10)?, r.get(11)?])
+                },
+            )?;
+            let fields = [
+                &mut m.title,
+                &mut m.synopsis,
+                &mut m.year,
+                &mut m.publisher,
+                &mut m.developer,
+                &mut m.genres,
+                &mut m.players,
+                &mut m.synopsis_en,
+                &mut m.kind,
+                &mut m.group,
+                &mut m.party,
+                &mut m.place,
+            ];
+            for (f, o) in fields.into_iter().zip(old) {
+                if f.trim().is_empty() || (f.as_str() == "game" && o.is_some()) {
+                    *f = o.unwrap_or_default();
+                }
+            }
+        }
+        let m = &m;
         let from_ss = existing
             .as_ref()
             .is_some_and(|(p, _)| p.starts_with("screenscraper") || p == PROVIDER_OWN_EDITED);
@@ -291,8 +327,8 @@ pub fn save_own(conn: &Connection, sha1s: &[String], m: &OwnMeta, fresh: bool) -
     Ok(())
 }
 
-/// Feste Genre-Liste (wie ScreenScraper sie deutsch liefert, gleiche Schlüssel wie `GENRE_EN` in
-/// ui/i18n.js) samt englischem Namen. Untergenres stehen als „Haupt / Unter“.
+/// Feste Genre-Liste (wie ScreenScraper sie deutsch liefert, nur „Denkspiel“ heißt dort „Überlegung“; gleiche
+/// Schlüssel wie `GENRE_EN` in ui/i18n.js) samt englischem Namen. Untergenres stehen als „Haupt / Unter“.
 pub const GENRES: &[(&str, &str)] = &[
     ("Plattform", "Platform"),
     ("Jump 'n' Run", "Run & Jump"),
@@ -308,7 +344,7 @@ pub const GENRES: &[(&str, &str)] = &[
     ("Strategie", "Strategy"),
     ("Puzzle", "Puzzle"),
     ("Fallen", "Falling blocks"),
-    ("Überlegung", "Thinking"),
+    ("Denkspiel", "Thinking"),
     ("Rollenspiele", "Role-playing"),
     ("Rennen", "Racing"),
     ("Fahren", "Driving"),
@@ -338,10 +374,10 @@ pub const GENRE_ALIASES: &[(&str, &str)] = &[
     ("puzzlespiel", "Puzzle"),
     ("puzzle game", "Puzzle"),
     ("puzzle-game", "Puzzle"),
-    ("denkspiel", "Überlegung"),
-    ("logik", "Überlegung"),
-    ("logic", "Überlegung"),
-    ("thinking", "Überlegung"),
+    ("überlegung", "Denkspiel"),
+    ("logik", "Denkspiel"),
+    ("logic", "Denkspiel"),
+    ("thinking", "Denkspiel"),
     ("platformer", "Plattform"),
     ("plattformer", "Plattform"),
     ("jump'n'run", "Jump 'n' Run"),
@@ -1175,6 +1211,9 @@ mod tests {
             "Shoot'em Up / Vertikal, Weltraum"
         );
         assert_eq!(normalize_genres(" , "), "");
+        // ScreenScrapers „Überlegung“ heißt in Breadbin „Denkspiel“ (Nutzer 2026-12-04).
+        assert_eq!(normalize_genres("Überlegung, Logik"), "Denkspiel");
+        assert_eq!(normalize_genres("Denkspiel"), "Denkspiel");
     }
 
     use super::*;
@@ -1666,6 +1705,44 @@ mod tests {
             search_library(&conn, "chromo", &[], 10).unwrap()[0].versions,
             2
         );
+    }
+
+    #[test]
+    fn mehrere_markierte_leere_felder_bleiben() {
+        // Audit 2026-12-05: „Angaben selbst eintragen“ für mehrere markierte Spiele startet mit leerem Formular; leere
+        // Felder dürfen vorhandene Texte, Genres und das Jahr nicht löschen.
+        let (_d, conn) = setup(&["a.prg", "b.prg"]);
+        let sha1s: Vec<String> = db::search(&conn, "", None, 10)
+            .unwrap()
+            .iter()
+            .map(|r| r.sha1.clone())
+            .collect();
+        assert_eq!(sha1s.len(), 2);
+        for (s, text) in sha1s.iter().zip(["Text A", "Text B"]) {
+            let m = OwnMeta {
+                title: format!("Spiel {text}"),
+                synopsis: text.into(),
+                genres: "Sport".into(),
+                year: "1985".into(),
+                ..Default::default()
+            };
+            save_own(&conn, std::slice::from_ref(s), &m, false).unwrap();
+        }
+        let bulk = OwnMeta {
+            publisher: "Neu GmbH".into(),
+            kind: "game".into(),
+            keep_empty: true,
+            ..Default::default()
+        };
+        save_own(&conn, &sha1s, &bulk, false).unwrap();
+        for (s, text) in sha1s.iter().zip(["Text A", "Text B"]) {
+            let d = db::details(&conn, s).unwrap();
+            let m = d.meta.unwrap();
+            assert_eq!(m.synopsis.as_deref(), Some(text));
+            assert_eq!(m.title.as_deref(), Some(format!("Spiel {text}").as_str()));
+            assert_eq!(d.row.year.as_deref(), Some("1985"));
+            assert_eq!(d.row.publisher.as_deref(), Some("Neu GmbH"));
+        }
     }
 
     #[test]

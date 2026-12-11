@@ -2,6 +2,32 @@
 
 English first, German below each version. / Englisch zuerst, Deutsch jeweils darunter.
 
+## 0.9.8 (2026-12-11)
+
+- BMC64: screenshots from BMC64 5.6.1 on (button, automatic title picture); the picture is fetched from the Pi and
+  deleted on its card right afterwards. “Insert” changes the disk in drive 8 without a restart, and an inserted
+  cartridge is removed before a start and on “Stop game” (from BMC64 5.5.4). / BMC64: Bildschirmfotos ab BMC64 5.6.1
+  (Knopf, automatisches Titelbild); das Bild wird vom Pi geholt und gleich danach auf seiner Karte gelöscht.
+  „Einlegen“ wechselt die Diskette in Laufwerk 8 ohne Neustart, ein steckendes Modul wird vor einem Start und bei
+  „Spiel beenden“ abgezogen (ab BMC64 5.5.4).
+- Own entries take over texts, details and pictures that the community data added later for empty fields; games whose
+  own details the community data already contains completely are no longer submitted again. / Eigene Einträge
+  übernehmen Texte, Angaben und Bilder, die die Gemeinschaftsdaten später für leere Felder ergänzt haben; Spiele, deren
+  eigene Angaben schon ganz in den Gemeinschaftsdaten stehen, werden nicht noch einmal eingesandt.
+- “Enter own details” for several marked games no longer empties fields: empty fields leave the existing details as
+  they are. / „Angaben selbst eintragen“ für mehrere markierte Spiele leert keine Felder mehr: Leere Felder lassen die
+  vorhandenen Angaben stehen.
+- Launch and copy use a local copy that really exists on disk, otherwise a copy on a device; messages name the
+  missing file and the drives found. / Starten und Kopieren nehmen eine lokale Kopie, die es auf der Platte wirklich
+  gibt, sonst eine Kopie auf einem Gerät; Meldungen nennen die fehlende Datei und die vorhandenen Laufwerke.
+- 1541 Ultimate II+L (firmware 3.15a) and TeensyROM (firmware 0.9 or later) are no longer marked “untested”:
+  launching and scanning were confirmed by users. / 1541 Ultimate II+L (Firmware 3.15a) und TeensyROM (Firmware ab 0.9)
+  gelten nicht mehr als „ungetestet“: Starten und Scannen haben Nutzer bestätigt.
+- Genre “Thinking” is called “Denkspiel” again in German (ScreenScraper’s name “Überlegung” is mapped to it when
+  saving, reading community data and submitting; older entries are shown and counted as “Denkspiel”). /
+  Das Genre heißt wieder „Denkspiel“ (ScreenScrapers Name „Überlegung“ wird beim Speichern, Einlesen der
+  Gemeinschaftsdaten und Einsenden darauf abgebildet; ältere Einträge werden als „Denkspiel“ angezeigt und gezählt).
+
 ## 0.9.7 (2026-12-04)
 
 - Feedback on submissions: the submit dialog has a new section “Your submissions” with the state of each contribution

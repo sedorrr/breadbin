@@ -16,7 +16,7 @@ use anyhow::{Context, Result};
 pub const ULTIMATE: &str = "ultimate";
 /// Geräteart „BMC64“ (Raspberry Pi).
 pub const BMC64: &str = "bmc64";
-/// Geräteart „TeensyROM“ (Modul, Fernsteuerung über TCP 2112) – ungetestet.
+/// Geräteart „TeensyROM“ (Modul, Fernsteuerung über TCP 2112) – Starten und Scannen von Nutzern bestätigt (Firmware 0.9).
 pub const TEENSYROM: &str = "teensyrom";
 /// Geräteart „BMX“ (Bare Metal X auf Raspberry Pi 4/5, Remote API).
 pub const BMX: &str = "bmx";

@@ -854,19 +854,28 @@ fn strip_bars(img: &image::RgbImage) -> (u32, u32, u32, u32) {
 // ANNAHME: Die Emulatorebene zeigt das übliche VICE-PAL-Bild; bei anderen Rahmen-Einstellungen,
 // Shadern oder NTSC sitzt der Zuschnitt daneben.
 pub fn shot_to_png(img: image::RgbImage, crop: bool) -> Result<Vec<u8>> {
-    use image::imageops::{self, FilterType};
     let (x, y, w, h) = strip_bars(&img);
-    let pic = imageops::crop_imm(&img, x, y, w, h).to_image();
+    frame_to_png(
+        &image::imageops::crop_imm(&img, x, y, w, h).to_image(),
+        crop,
+    )
+}
+
+/// Reines Emulatorbild (Rahmen samt Bildschirm, ohne schwarze Balken der Anzeige) → PNG wie
+/// `shot_to_png`, nach den Maßen des üblichen VICE-PAL-Bildes (384 × 272, Bildschirm ab 32/35).
+pub fn frame_to_png(pic: &image::RgbImage, crop: bool) -> Result<Vec<u8>> {
+    use image::imageops::{self, FilterType};
+    let (w, h) = pic.dimensions();
     let out = if crop {
         let cx = w * 32 / 384;
         let cy = h * 35 / 272;
         let cw = (w * 320 / 384).max(1);
         let ch = (h * 200 / 272).max(1);
-        let inner = imageops::crop_imm(&pic, cx, cy, cw, ch).to_image();
+        let inner = imageops::crop_imm(pic, cx, cy, cw, ch).to_image();
         imageops::resize(&inner, 320, 200, FilterType::Triangle)
     } else {
         let nh = ((h as u64 * 384) / w.max(1) as u64).max(1) as u32;
-        imageops::resize(&pic, 384, nh, FilterType::Triangle)
+        imageops::resize(pic, 384, nh, FilterType::Triangle)
     };
     let mut buf = std::io::Cursor::new(Vec::new());
     out.write_to(&mut buf, image::ImageFormat::Png)?;

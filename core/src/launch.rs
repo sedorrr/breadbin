@@ -1,6 +1,6 @@
 //! Spiele auf einem Gerät starten: Ultimate (Ultimate 64, C64 Ultimate, 1541 Ultimate II+) oder
 //! BMC64 auf dem Raspberry Pi (Upload und Autostart über dessen Weboberfläche, siehe `bmc64.rs`)
-//! oder TeensyROM (Fernsteuer-Protokoll über TCP 2112, siehe `teensyrom.rs`, ungetestet)
+//! oder TeensyROM (Fernsteuer-Protokoll über TCP 2112, siehe `teensyrom.rs`)
 //! oder BMX auf dem Raspberry Pi 4/5 (Remote API, siehe `bmx.rs`).
 //!
 //! Ultimate:
@@ -562,8 +562,8 @@ pub fn device_hints(product: &str, firmware: &str, kernal: &str) -> Vec<String> 
     }
     if is_cartridge_ultimate(product) {
         out.push(tr!(
-            "1541 Ultimate II/II+: mit Breadbin noch ungetestet – Starten, Einlegen, Kopieren und Spielstände sollten gehen. Bildschirmfotos, automatisches Titelbild und Ausschalten gibt es nur mit Ultimate 64 und C64 Ultimate.",
-            "1541 Ultimate II/II+: not yet tested with Breadbin – launching, inserting, copying and saved games should work. Screenshots, automatic title pictures and powering off are only available with Ultimate 64 and C64 Ultimate."
+            "1541 Ultimate II/II+: Starten und Scannen von Nutzern bestätigt (II+L, Firmware 3.15a) – Einlegen, Kopieren und Spielstände sollten ebenfalls gehen. Bildschirmfotos, automatisches Titelbild und Ausschalten gibt es nur mit Ultimate 64 und C64 Ultimate.",
+            "1541 Ultimate II/II+: launching and scanning confirmed by users (II+L, firmware 3.15a) – inserting, copying and saved games should work too. Screenshots, automatic title pictures and powering off are only available with Ultimate 64 and C64 Ultimate."
         ));
     }
     if kernal.to_ascii_lowercase().contains("jiffy") {
@@ -706,6 +706,21 @@ pub fn t64_to_prg(data: &[u8]) -> Result<Vec<u8>> {
 // ---------------------------------------------------------------- Start
 
 /// Liest einen Fundort: lokale Datei, Datei auf einem Gerät, jeweils auch aus einem ZIP.
+/// Woher die Datei für einen Start oder eine Kopie kommt: zuerst eine lokale Kopie, die es auf der Platte
+/// wirklich gibt (eine Quelle kann veraltet sein, wenn Dateien seit dem letzten Scan verschoben wurden), dann
+/// eine Kopie auf einem Gerät, zuletzt irgendeine bekannte (die Fehlermeldung nennt dann den fehlenden Pfad).
+fn pick_source(locations: &[db::Location]) -> Option<&db::Location> {
+    let local_exists = |l: &&db::Location| {
+        l.source_kind == "local" && Path::new(&l.source_location).join(&l.path).is_file()
+    };
+    locations
+        .iter()
+        .find(local_exists)
+        .or_else(|| locations.iter().find(|l| l.source_kind != "local"))
+        .or_else(|| locations.iter().find(|l| l.source_kind == "local"))
+        .or_else(|| locations.first())
+}
+
 pub(crate) fn read_location(
     loc: &db::Location,
     password_for: &dyn Fn(&str) -> String,
@@ -727,7 +742,8 @@ pub(crate) fn read_location(
         let path = Path::new(&loc.source_location).join(&loc.path);
         if loc.member.is_empty() {
             let mut data = Vec::new();
-            std::fs::File::open(&path)?
+            std::fs::File::open(&path)
+                .with_context(|| tr!("Datei fehlt: {}", "File missing: {}", path.display()))?
                 .take(MAX_FILE + 1)
                 .read_to_end(&mut data)?;
             data
@@ -851,9 +867,25 @@ fn make_dirs(f: &mut Remote, dir: &str) -> Result<()> {
         if path.matches('/').count() > 1 {
             f.mkdir(&path)?;
         } else if !f.is_dir(&path)? {
+            let drives: Vec<String> = f
+                .list("/")
+                .map(|l| {
+                    l.into_iter()
+                        .filter(|e| e.is_dir)
+                        .map(|e| format!("/{}", e.name))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if drives.is_empty() {
+                bail!(tr!(
+                    "Laufwerk {path} gibt es auf dem Gerät nicht.",
+                    "Drive {path} does not exist on the device."
+                ));
+            }
+            let drives = drives.join(", ");
             bail!(tr!(
-                "Laufwerk {path} gibt es auf dem Gerät nicht.",
-                "Drive {path} does not exist on the device."
+                "Laufwerk {path} gibt es auf dem Gerät nicht (vorhanden: {drives}). Steckt der Stick, oder soll der Startordner auf ein anderes Laufwerk?",
+                "Drive {path} does not exist on the device (available: {drives}). Is the stick plugged in, or should the launch folder be on another drive?"
             ));
         }
     }
@@ -939,12 +971,7 @@ pub fn copy_to_device(
             ));
             continue;
         }
-        let Some(loc) = d
-            .locations
-            .iter()
-            .find(|l| l.source_kind == "local")
-            .or_else(|| d.locations.first())
-        else {
+        let Some(loc) = pick_source(&d.locations) else {
             report.failed.push(format!(
                 "{}: {}",
                 d.row.title,
@@ -1127,14 +1154,22 @@ const EMPTY_PRG: [u8; 4] = [0x01, 0x08, 0x00, 0x00];
 /// - Ultimate: Laufwerk A auswerfen und ein leeres Programm starten (`machine:reset` würde ein per
 ///   `run_crt` gestartetes Modul gleich wieder starten).
 /// - BMX: Modul abziehen, Hard Reset.
-/// - BMC64: Hard Reset (ein Modul bleibt stecken).
+/// - BMC64: Modul abziehen (ab 5.5.4), Hard Reset.
 /// - TeensyROM: zurück ins TeensyROM-Menü.
 pub fn stop_game(dev: &Device, password: &str) -> Result<()> {
     if dev.is_bmx() {
         return Bmx::new(&dev.host, password).stop();
     }
     if dev.is_bmc64() {
-        return Bmc64::new(&dev.host, password).reset();
+        let client = Bmc64::new(&dev.host, password);
+        // Ein steckendes Modul startete sonst nach dem Reset gleich wieder (abziehen erst ab 5.5.4).
+        if let Ok(st) = client.status()
+            && st.cart_detach
+            && !st.cart.is_empty()
+        {
+            let _ = client.detach_cartridge();
+        }
+        return client.reset();
     }
     if dev.is_teensyrom() {
         return TeensyRom::new(&dev.host).reset();
@@ -1229,15 +1264,10 @@ pub fn launch(
     let (device_path, copied) = match on_device {
         Some(p) => (p, false),
         None => {
-            let loc = d
-                .locations
-                .iter()
-                .find(|l| l.source_kind == "local")
-                .or_else(|| d.locations.first())
-                .context(tr!(
-                    "Für diesen Eintrag ist kein Speicherort bekannt",
-                    "No storage location is known for this entry"
-                ))?;
+            let loc = pick_source(&d.locations).context(tr!(
+                "Für diesen Eintrag ist kein Speicherort bekannt",
+                "No storage location is known for this entry"
+            ))?;
             let mut data = read_location(loc, password_for)?;
             data = match format {
                 "P00" => p00_to_prg(&data)?,
@@ -1458,6 +1488,8 @@ fn restore_reu_settings(conn: &Connection, rest: &Rest, host: &str) {
 
 /// Start auf BMC64: Datei in den Startordner hochladen (falls sie nicht schon auf dem Gerät liegt)
 /// und per Autostart starten. BMC64 startet PRG, P00, T64, TAP, CRT und Disk-Abbilder selbst.
+/// `insert_only` legt ein Disk-Abbild in Laufwerk 8 ein, ohne Neustart (ab BMC64 5.5.4). Vor dem Start
+/// von etwas anderem als einem Modul zieht Breadbin ein steckendes Modul ab (ebenfalls ab 5.5.4).
 fn launch_bmc64(
     d: &db::Details,
     sha1: &str,
@@ -1466,13 +1498,13 @@ fn launch_bmc64(
     password_for: &dyn Fn(&str) -> String,
     insert_only: bool,
 ) -> Result<LaunchResult> {
-    if insert_only {
+    let format = d.row.format.as_str();
+    if insert_only && !matches!(format, "D64" | "D71" | "D81" | "G64") {
         bail!(tr!(
-            "BMC64 kann keine Diskette ohne Neustart wechseln – bitte „Starten“ nehmen oder im BMC64-Menü wechseln.",
-            "BMC64 cannot swap disks without a restart – please use “Launch” or swap in the BMC64 menu."
+            "Nur Disk-Abbilder lassen sich einlegen.",
+            "Only disk images can be inserted."
         ));
     }
-    let format = d.row.format.as_str();
     let ext = match format {
         "PRG" | "P00" | "T64" | "TAP" | "CRT" | "D64" | "D71" | "D81" | "G64" => {
             format.to_ascii_lowercase()
@@ -1491,6 +1523,13 @@ fn launch_bmc64(
             st.machine
         ));
     }
+    if insert_only && !st.can_attach() {
+        bail!(tr!(
+            "BMC64 {} kann keine Diskette ohne Neustart wechseln – das geht ab BMC64 5.5.4. Bitte BMC64 aktualisieren, „Starten“ nehmen oder im BMC64-Menü wechseln.",
+            "BMC64 {} cannot swap disks without a restart – BMC64 5.5.4 or later can. Please update BMC64, use “Launch” or swap in the BMC64 menu.",
+            st.version
+        ));
+    }
 
     // Liegt die Datei schon unverändert auf diesem Gerät?
     let on_device = d.locations.iter().find_map(|l| {
@@ -1504,15 +1543,10 @@ fn launch_bmc64(
     let (device_path, copied) = match on_device {
         Some(p) => (p, false),
         None => {
-            let loc = d
-                .locations
-                .iter()
-                .find(|l| l.source_kind == "local")
-                .or_else(|| d.locations.first())
-                .context(tr!(
-                    "Für diesen Eintrag ist kein Speicherort bekannt",
-                    "No storage location is known for this entry"
-                ))?;
+            let loc = pick_source(&d.locations).context(tr!(
+                "Für diesen Eintrag ist kein Speicherort bekannt",
+                "No storage location is known for this entry"
+            ))?;
             let data = read_location(loc, password_for)?;
             let upload_dir = format!("/{}", dev.upload_dir.trim().trim_matches('/'));
             let mut r = Remote::Bmc64(Bmc64::new(&dev.host, password));
@@ -1522,14 +1556,35 @@ fn launch_bmc64(
                     "Check the launch folder in the device settings"
                 ))
             })?;
-            let path = format!(
-                "{upload_dir}/{}",
-                device_file_name(&d.row.title, sha1, &ext)
-            );
-            client.upload(&path, &data)?;
-            (path, true)
+            let name = device_file_name(&d.row.title, sha1, &ext);
+            let path = format!("{upload_dir}/{name}");
+            // Beim Einlegen eine schon hochgeladene Diskette (gleicher Name = gleicher Inhalt) nicht
+            // überschreiben – darauf kann ein Spielstand liegen.
+            let present = insert_only
+                && client
+                    .list(&upload_dir)
+                    .is_ok_and(|l| l.iter().any(|e| !e.is_dir && e.name == name));
+            if !present {
+                client.upload(&path, &data)?;
+            }
+            (path, !present)
         }
     };
+    if insert_only {
+        client.attach_disk(&device_path)?;
+        return Ok(LaunchResult {
+            message: tr!(
+                "Diskette in Laufwerk 8 eingelegt (ohne Neustart): {device_path}",
+                "Disk inserted into drive 8 (no restart): {device_path}"
+            ),
+            device_path,
+            copied,
+        });
+    }
+    if format != "CRT" && st.cart_detach && !st.cart.is_empty() {
+        // Ein steckendes Modul würde sonst statt des Spiels starten.
+        let _ = client.detach_cartridge();
+    }
     client.autostart(&device_path)?;
     let message = if format == "CRT" {
         tr!(
@@ -1589,15 +1644,10 @@ fn launch_bmx(
     let (device_path, copied) = match on_device {
         Some(p) => (p, false),
         None => {
-            let loc = d
-                .locations
-                .iter()
-                .find(|l| l.source_kind == "local")
-                .or_else(|| d.locations.first())
-                .context(tr!(
-                    "Für diesen Eintrag ist kein Speicherort bekannt",
-                    "No storage location is known for this entry"
-                ))?;
+            let loc = pick_source(&d.locations).context(tr!(
+                "Für diesen Eintrag ist kein Speicherort bekannt",
+                "No storage location is known for this entry"
+            ))?;
             let data = read_location(loc, password_for)?;
             let dir = bmx::dir_for(&dev.upload_dir, format);
             let mut r = Remote::Bmx(Bmx::new(&dev.host, password));
@@ -1645,7 +1695,7 @@ fn launch_bmx(
     })
 }
 
-/// Start auf dem TeensyROM (ungetestet): Datei in den Startordner hochladen und starten.
+/// Start auf dem TeensyROM: Datei in den Startordner hochladen und starten.
 ///
 /// Der TeensyROM lädt nur einzelne Dateien (PRG/P00, CRT). T64 wird zum PRG (erstes Programm), ein
 /// D64/D71/D81 nur, wenn es genau eine Programmdatei enthält – die geht dann als PRG hinüber. Läuft
@@ -1693,15 +1743,10 @@ fn launch_teensyrom(
     let (device_path, copied) = match on_device {
         Some(p) => (p, false),
         None => {
-            let loc = d
-                .locations
-                .iter()
-                .find(|l| l.source_kind == "local")
-                .or_else(|| d.locations.first())
-                .context(tr!(
-                    "Für diesen Eintrag ist kein Speicherort bekannt",
-                    "No storage location is known for this entry"
-                ))?;
+            let loc = pick_source(&d.locations).context(tr!(
+                "Für diesen Eintrag ist kein Speicherort bekannt",
+                "No storage location is known for this entry"
+            ))?;
             let data = teensyrom_payload(format, read_location(loc, password_for)?)?;
             if format == "CRT"
                 && data.len() > teensyrom::MAX_CRT_FROM_USB
@@ -1784,6 +1829,32 @@ pub(crate) fn teensyrom_payload(format: &str, data: Vec<u8>) -> Result<Vec<u8>> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn startquelle_ueberspringt_fehlende_lokale_datei() {
+        let dir = std::env::temp_dir().join(format!("breadbin-pick-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("neu")).unwrap();
+        std::fs::write(dir.join("neu/spiel.d64"), b"x").unwrap();
+        let loc = |id: i64, kind: &str, location: &str, path: &str| db::Location {
+            source_id: id,
+            source_label: String::new(),
+            source_kind: kind.into(),
+            source_location: location.into(),
+            path: path.into(),
+            member: String::new(),
+            quick: false,
+        };
+        let root = dir.to_string_lossy().to_string();
+        let alt = loc(2, "local", &root, "alt/spiel.d64");
+        let geraet = loc(4, "ultimate", "ftp://192.0.2.41/USB0", "spiel.d64");
+        let neu = loc(5, "local", &root, "neu/spiel.d64");
+        let all = vec![alt.clone(), geraet.clone(), neu];
+        assert_eq!(pick_source(&all).unwrap().source_id, 5);
+        // Keine lokale Datei da: lieber die Kopie auf dem Gerät als ein veralteter Pfad.
+        assert_eq!(pick_source(&[alt.clone(), geraet]).unwrap().source_id, 4);
+        assert_eq!(pick_source(&[alt]).unwrap().source_id, 2);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     use super::*;
     use crate::formats::testdata;
 

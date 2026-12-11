@@ -2,6 +2,13 @@
 // Neue Fassung oben anfügen: { v, date, de: [...], en: [...] }.
 const VERSIONS = [
   {
+    v: "0.9.8", date: "2026-12-11",
+    de: ["BMC64: Bildschirmfoto (ab 5.6.1), Diskette einlegen ohne Neustart", "Eigene Einträge übernehmen spätere Gemeinschaftsangaben",
+      "Mehrere Spiele bearbeiten leert keine Felder mehr", "Genre „Denkspiel“", "1541 Ultimate II+L und TeensyROM von Nutzern geprüft"],
+    en: ["BMC64: screenshots (5.6.1 or later), insert a disk without restart", "Own entries take over later community details",
+      "Editing several games no longer empties fields", "Genre “Thinking” named “Denkspiel” in German", "1541 Ultimate II+L and TeensyROM confirmed by users"],
+  },
+  {
     v: "0.9.7", date: "2026-12-04",
     de: ["Rückmeldung zu Einsendungen: Stand und Nachricht der Prüfenden", "Genre-Vorschläge, andere Genre-Namen werden abgebildet",
       "BMX: PRG-Start auch mit „Via disk image“", "„Neu suchen“ findet Geräte auch ohne gemerkte Kennung"],

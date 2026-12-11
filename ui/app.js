@@ -401,6 +401,7 @@ async function reportImport(r, title) {
   const lines = [
     t("{n} von {total} Spielen übernommen, davon {lib} in deiner Sammlung.", { n: nf(r.imported), total: nf(r.games), lib: nf(r.in_library) }),
   ];
+  if (r.filled) lines.push(t("{n} eigene Einträge: leere Felder aus den Gemeinschaftsdaten ergänzt.", { n: nf(r.filled) }));
   if (r.kept) lines.push(t("{n} übergangen: Dafür gibt es schon eigene Angaben (oder von ScreenScraper, wenn es die bevorzugte Quelle ist).", { n: nf(r.kept) }));
   if (r.errors.length) lines.push(t("{n} fehlerhaft:", { n: nf(r.errors.length) }), ...r.errors.slice(0, 10));
   setStatus(lines[0]);
@@ -1590,6 +1591,8 @@ let ownTarget = null;
 let ownSaved = false;
 // „Eigene Fassung schreiben“: leerer Dialog, gespeichert als selbst geschrieben (teilbar).
 let ownFresh = false;
+// Mehrere markierte Spiele: leere Felder nicht speichern (siehe OwnMeta::keep_empty).
+let ownKeepEmpty = false;
 
 // d: Details des gezeigten Eintrags (Vorbelegung, Bilder); bei mehreren markierten null.
 function openOwnEditor(sha1s, d, title = "", fresh = false) {
@@ -1598,7 +1601,9 @@ function openOwnEditor(sha1s, d, title = "", fresh = false) {
   ownFresh = fresh;
   const r = d?.row ?? {};
   const m = d?.meta?.status === "ok" && !fresh ? d.meta : {};
-  const values = fresh ? { title: r.title, kind: d?.meta?.kind } : {
+  // Mehrere markierte Spiele (d = null): leer beginnen, leere Felder lassen die Angaben jedes Spiels stehen.
+  ownKeepEmpty = !d && sha1s.length > 1;
+  const values = ownKeepEmpty ? {} : fresh ? { title: r.title, kind: d?.meta?.kind } : {
     title: m.title ?? r.title ?? searchTextFor(title), year: r.year, publisher: r.publisher, developer: m.developer,
     genres: r.genres, players: m.players, synopsis: m.synopsis, synopsis_en: m.synopsis_en,
     kind: m.kind, group: m.group, party: m.party, place: m.place,
@@ -1606,7 +1611,8 @@ function openOwnEditor(sha1s, d, title = "", fresh = false) {
   for (const f of OWN_FIELDS) $(`#own-${f}`).value = values[f] ?? "";
   if (!$("#own-kind").value) $("#own-kind").value = "game";
   syncOwnKind();
-  $("#own-count").textContent = sha1s.length > 1 ? t("Gilt für alle {n} Fassungen.", { n: sha1s.length }) : "";
+  $("#own-count").textContent = ownKeepEmpty ? t("Gilt für alle {n} markierten Fassungen. Leere Felder bleiben, wie sie sind.", { n: sha1s.length })
+    : sha1s.length > 1 ? t("Gilt für alle {n} Fassungen.", { n: sha1s.length }) : "";
   $("#own-clear").hidden = !d?.meta?.provider?.startsWith("own");
   $("#own-heading").textContent = fresh ? t("Eigene Fassung schreiben")
     : d?.meta?.status === "ok" ? t("Angaben bearbeiten") : t("Angaben selbst eintragen");
@@ -1666,7 +1672,7 @@ function ownValues() {
 }
 
 async function saveOwn() {
-  await invoke("save_own_meta", { sha1s: ownTarget, meta: ownValues(), fresh: ownFresh });
+  await invoke("save_own_meta", { sha1s: ownTarget, meta: { ...ownValues(), keep_empty: ownKeepEmpty }, fresh: ownFresh });
   ownSaved = true;
 }
 
@@ -2259,7 +2265,7 @@ $("#dev-probe").addEventListener("click", async () => {
     setDevResult(t("Gefunden: {product}{fw}. Laufwerke: {drives}.", {
       product: info.product, fw: info.firmware ? t(", Firmware {fw}", { fw: info.firmware }) : "",
       drives: info.drives.join(", ") || t("keine"),
-    }) + (isTr(info) ? " " + t("TeensyROM-Unterstützung ist ungetestet.") : ""), "ok");
+    }) + (isTr(info) ? " " + t("TeensyROM: bitte Firmware ab 0.9 verwenden.") : ""), "ok");
   } catch (e) {
     setDevResult(String(e), "bad");
   }
@@ -2431,7 +2437,15 @@ const isTr = (d) => d?.kind === "teensyrom";
 const isBmx = (d) => d?.kind === "bmx";
 // Steck-Ultimates melden „Ultimate II“, „Ultimate II+“, „Ultimate II+L“; die Ultimate 64 „Ultimate 64(-II)“.
 const isCartUltimate = (d) => { const p = (d?.product || "").replace(/-/g, " "); return /1541/i.test(p) || (/ultimate ii/i.test(p) && !/64/.test(p)); };
-const canShoot = (d) => !!d && !isBmc(d) && !isTr(d) && !isCartUltimate(d);
+// BMC64 liefert Bildschirmfotos ab 5.6.1. Bekannte ältere Fassung → kein Knopf; unbekannte Fassung → Knopf
+// (meldet beim Klick, falls zu alt), aber kein automatisches Titelbild.
+const bmcVersion = (d) => (deviceStatus[d.id]?.firmware ?? "").split(/\D+/).filter(Boolean).map(Number);
+const bmcShoots = (d) => {
+  const [a = 0, b = 0, c = 0] = bmcVersion(d);
+  return a * 1e6 + b * 1e3 + c >= 5006001;
+};
+const canShoot = (d) => !!d && !isTr(d) && !isCartUltimate(d)
+  && (!isBmc(d) || !bmcVersion(d).length || bmcShoots(d));
 
 // Emulatoren auf dem Rechner (Einstellungen) – jeder erscheint als eigener Eintrag in der Geräteauswahl
 // („emu:0“, „emu:1“ …; ältere Fassungen merkten sich nur „emu“ = der erste).
@@ -2456,7 +2470,7 @@ function storedTarget() {
 }
 
 // Knöpfe, die nur mit einem Gerät gehen, beim Wechsel auf den Emulator ausblenden (und umgekehrt).
-// BMC64 kann nicht einlegen (nur mit Neustart) und keine Bildschirmfotos; TAP starten BMC64 und BMX.
+// BMC64 kann ab 5.5.4 einlegen (ältere melden das beim Klick), Bildschirmfotos ab 5.6.1; TAP starten BMC64 und BMX.
 // TeensyROM lädt nur einzelne Dateien: kein Einlegen, keine Spielstände, kein Bildschirmfoto.
 // BMX kann einlegen, Bildschirmfotos und TAP.
 function syncLaunchTarget(pane) {
@@ -2466,7 +2480,7 @@ function syncLaunchTarget(pane) {
   pane.querySelectorAll(".dev-only").forEach((el) => { el.hidden = emu; });
   pane.querySelectorAll(".emu-only").forEach((el) => { el.hidden = !emu; });
   const vice = isViceTarget(value);
-  pane.querySelectorAll("[data-insert], #btn-insert").forEach((el) => { el.hidden = emu ? !vice : isBmc(dev) || isTr(dev); });
+  pane.querySelectorAll("[data-insert], #btn-insert").forEach((el) => { el.hidden = emu ? !vice : isTr(dev); });
   pane.querySelectorAll("#btn-saves").forEach((el) => { el.hidden = emu || isTr(dev); });
   const shot = pane.querySelector("#btn-shot");
   if (shot) shot.hidden = emu ? !vice : !canShoot(dev);
@@ -2496,12 +2510,13 @@ function launchHtml(r) {
     <span class="meta hint ult-only">${tap ? t("Bandabbilder (TAP) starten nur BMC64 und BMX; auf dem Ultimate geht das noch nicht.")
       : disk ? t("Starten beendet, was gerade auf dem C64 läuft, und startet dieses Spiel; Einlegen wechselt nur die Diskette in Laufwerk A.")
       : t("Starten beendet, was gerade auf dem C64 läuft, und startet dieses Spiel.")}</span>
-    <span class="meta hint bmc-only">${t("Starten beendet, was gerade in BMC64 läuft, und startet dieses Spiel (Autostart). Diskwechsel nur im BMC64-Menü.")}</span>
+    <span class="meta hint bmc-only">${disk ? t("Starten beendet, was gerade in BMC64 läuft, und startet dieses Spiel (Autostart); Einlegen wechselt nur die Diskette in Laufwerk 8 (ab BMC64 5.5.4).")
+      : t("Starten beendet, was gerade in BMC64 läuft, und startet dieses Spiel (Autostart).")}</span>
     <span class="meta hint bmx-only">${disk ? t("Starten beendet, was gerade in BMX läuft, und startet dieses Spiel (Autostart); Einlegen wechselt nur die Diskette in Laufwerk 8.")
       : t("Starten beendet, was gerade in BMX läuft, und startet dieses Spiel (Autostart).")}</span>
     <span class="meta hint tr-only">${tap || r.format === "G64" ? t("TeensyROM kann {format} nicht starten.", { format: r.format })
-      : disk ? t("TeensyROM (ungetestet) startet nur Disketten mit einer einzigen Programmdatei; mehrteilige Disk-Spiele gehen nicht.")
-      : t("Starten setzt den C64 zurück und startet dieses Spiel über den TeensyROM (ungetestet).")}</span>
+      : disk ? t("TeensyROM startet nur Disketten mit einer einzigen Programmdatei; mehrteilige Disk-Spiele gehen nicht.")
+      : t("Starten setzt den C64 zurück und startet dieses Spiel über den TeensyROM.")}</span>
     ${emu ? `<span class="meta hint emu-only">${disk && hasViceEmu()
       ? t("Startet das Spiel in einem neuen Emulator-Fenster auf diesem Rechner. Bei VICE wechselt Einlegen die Diskette im zuletzt gestarteten Fenster.")
       : t("Startet das Spiel in einem neuen Emulator-Fenster auf diesem Rechner.")}</span>` : ""}
@@ -2516,7 +2531,7 @@ async function captureScreen(pane, r, btn) {
   const deviceId = Number(target);
   const dev = devices.find((d) => d.id === deviceId);
   if (!canShoot(dev)) {
-    showError(t("{name} liefert kein Bild – Bildschirmfotos gehen mit Ultimate 64, C64 Ultimate und BMX.", { name: dev?.name ?? "?" }));
+    showError(t("{name} liefert kein Bild – Bildschirmfotos gehen mit Ultimate 64, C64 Ultimate, BMX und BMC64 ab 5.6.1.", { name: dev?.name ?? "?" }));
     return;
   }
   const title = t("Titelbild"), scene = t("Spielszene");
@@ -2619,7 +2634,7 @@ const autoTitleTimers = new Map();
 async function autoTitle(dev, sha1) {
   clearTimeout(autoTitleTimers.get(dev.id));
   autoTitleTimers.delete(dev.id);
-  if (!scraperSettings.auto_title || !canShoot(dev)) return;
+  if (!scraperSettings.auto_title || !canShoot(dev) || (isBmc(dev) && !bmcShoots(dev))) return;
   const d = await invoke("details", { sha1 });
   if (d.media.some(([kind]) => kind === "sstitle")) return;
   const secs = scraperSettings.auto_title_delay ?? 25;

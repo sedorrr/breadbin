@@ -1,6 +1,7 @@
 //! TeensyROM (Modul mit Teensy 4.1) über sein Fernsteuer-Protokoll auf TCP-Port 2112.
 //!
-//! **Ungetestet mit echter Hardware** – gebaut nach `docs/ControlComms.md` und dem Firmware-Quelltext
+//! Starten und Scannen von einem Nutzer am TeensyROM (erste Fassung, nicht „+“) mit Firmware 0.9 bestätigt
+//! (2026-12, Forum64); mit Firmware 0.7 ging es nicht. Gebaut nach `docs/ControlComms.md` und dem Firmware-Quelltext
 //! (`Source/Teensy/SerUSBIO.ino`, `FileTransfer.ino`, `RemoteControl.ino`, Stand 2026-11-20) und
 //! geprüft gegen den Schein-TeensyROM in den Tests unten.
 //!
@@ -166,11 +167,11 @@ impl Status {
     }
 }
 
-/// Hinweise zu einem TeensyROM: ungetestet, und was damit nicht geht.
+/// Hinweise zu einem TeensyROM: Firmware-Stand, und was damit nicht geht.
 pub fn hints(st: &Status) -> Vec<String> {
     let mut out = vec![tr!(
-        "TeensyROM-Unterstützung ist ungetestet (gebaut nach der Protokoll-Doku, ohne echtes Gerät) – Rückmeldungen willkommen.",
-        "TeensyROM support is untested (built from the protocol documentation, without a real device) – feedback welcome."
+        "TeensyROM: Starten und Scannen von Nutzern mit Firmware 0.9 bestätigt (mit 0.7 ging es nicht) – bitte mindestens Firmware 0.9 verwenden. Rückmeldungen willkommen.",
+        "TeensyROM: launching and scanning confirmed by users with firmware 0.9 (0.7 did not work) – please use firmware 0.9 or later. Feedback welcome."
     )];
     if st.minimal {
         out.push(tr!(

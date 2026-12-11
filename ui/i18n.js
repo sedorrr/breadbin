@@ -225,16 +225,16 @@ const EN = {
     "Launching ends whatever is running in BMX and starts this game (autostart).",
   "Oder BMC64 auf einem Raspberry Pi: im BMC64-Menü Netzwerk und „Web UI“ einschalten (ab BMC64 5.5.1).":
     "Or BMC64 on a Raspberry Pi: turn on networking and “Web UI” in the BMC64 menu (BMC64 5.5.1 or later).",
-  "Oder TeensyROM (ungetestet): am Gerät „Enable TCP Listener“ einschalten; Adresse von Hand eintragen.":
-    "Or TeensyROM (untested): turn on “Enable TCP Listener” on the device; enter the address by hand.",
+  "Oder TeensyROM (Firmware ab 0.9): am Gerät „Enable TCP Listener“ einschalten; Adresse von Hand eintragen.":
+    "Or TeensyROM (firmware 0.9 or later): turn on “Enable TCP Listener” on the device; enter the address by hand.",
   "Geräteart": "Device type",
-  "TeensyROM (ungetestet)": "TeensyROM (untested)",
-  "TeensyROM-Unterstützung ist ungetestet.": "TeensyROM support is untested.",
+  "TeensyROM": "TeensyROM",
+  "TeensyROM: bitte Firmware ab 0.9 verwenden.": "TeensyROM: please use firmware 0.9 or later.",
   "TeensyROM kann {format} nicht starten.": "TeensyROM cannot launch {format}.",
-  "TeensyROM (ungetestet) startet nur Disketten mit einer einzigen Programmdatei; mehrteilige Disk-Spiele gehen nicht.":
-    "TeensyROM (untested) only launches disks with a single program file; multi-file disk games do not work.",
-  "Starten setzt den C64 zurück und startet dieses Spiel über den TeensyROM (ungetestet).":
-    "Launch resets the C64 and starts this game through the TeensyROM (untested).",
+  "TeensyROM startet nur Disketten mit einer einzigen Programmdatei; mehrteilige Disk-Spiele gehen nicht.":
+    "TeensyROM only launches disks with a single program file; multi-file disk games do not work.",
+  "Starten setzt den C64 zurück und startet dieses Spiel über den TeensyROM.":
+    "Launch resets the C64 and starts this game through the TeensyROM.",
   "Verbinden und prüfen": "Connect and check",
   "Name": "Name",
   "Startordner auf dem Gerät": "Launch folder on the device",
@@ -370,7 +370,7 @@ const EN = {
   "Als Titelbild": "Use as title screen",
   "Liegt dort schon ein Bild, tauschen beide den Platz.": "If there is already a picture there, the two swap places.",
   "Bild vom Bildschirm des Geräts als eigenes Titelbild oder eigene Spielszene speichern – nur mit Netzwerkkabel am Gerät": "Save what the device shows as your own title screen or in-game picture – only with a network cable on the device",
-  "{name} liefert kein Bild – Bildschirmfotos gehen mit Ultimate 64, C64 Ultimate und BMX.": "{name} provides no picture – screenshots work with Ultimate 64, C64 Ultimate and BMX.",
+  "{name} liefert kein Bild – Bildschirmfotos gehen mit Ultimate 64, C64 Ultimate, BMX und BMC64 ab 5.6.1.": "{name} provides no picture – screenshots work with Ultimate 64, C64 Ultimate, BMX and BMC64 5.6.1 or later.",
   "Was gerade auf {name} zu sehen ist, als eigenes Bild speichern – als was?": "Save what {name} is showing as your own picture – as what?",
   "Der Ultimate schickt sein Bild dafür kurz als Videostrom – nur über Ethernet, das Gerät muss per Netzwerkkabel verbunden sein. Andere Empfänger (etwa eine Jukebox) verlieren den Strom dabei.": "The Ultimate briefly sends its picture as a video stream – over Ethernet only, so the device needs a network cable. Other receivers (such as a jukebox) lose the stream meanwhile.",
   "Nehme das Bild von {name} auf …": "Capturing the picture from {name} …",
@@ -408,6 +408,8 @@ const EN = {
   "Spielszene": "In-game",
   "Verpackung": "Box",
   "Gilt für alle {n} Fassungen.": "Applies to all {n} versions.",
+  "{n} eigene Einträge: leere Felder aus den Gemeinschaftsdaten ergänzt.": "{n} of your own entries: empty fields filled in from the community data.",
+  "Gilt für alle {n} markierten Fassungen. Leere Felder bleiben, wie sie sind.": "Applies to all {n} marked versions. Empty fields are left as they are.",
   "kein Bild": "no picture",
   "Wählen …": "Choose …",
   "Bild wählen": "Choose picture",
@@ -544,8 +546,10 @@ const EN = {
   "Emulator-Optionen für dieses Spiel gespeichert.": "Emulator options for this game saved.",
   "Emulator-Optionen für dieses Spiel entfernt.": "Emulator options for this game removed.",
   "Bandabbilder (TAP) starten nur BMC64 und BMX; auf dem Ultimate geht das noch nicht.": "Only BMC64 and BMX launch tape images (TAP); the Ultimate cannot do this yet.",
-  "Starten beendet, was gerade in BMC64 läuft, und startet dieses Spiel (Autostart). Diskwechsel nur im BMC64-Menü.":
-    "Launching ends whatever is running in BMC64 and starts this game (autostart). Disk swaps only in the BMC64 menu.",
+  "Starten beendet, was gerade in BMC64 läuft, und startet dieses Spiel (Autostart); Einlegen wechselt nur die Diskette in Laufwerk 8 (ab BMC64 5.5.4).":
+    "Launching ends whatever is running in BMC64 and starts this game (autostart); Insert only swaps the disk in drive 8 (BMC64 5.5.4 or later).",
+  "Starten beendet, was gerade in BMC64 läuft, und startet dieses Spiel (Autostart).":
+    "Launching ends whatever is running in BMC64 and starts this game (autostart).",
   "Starten": "Launch",
   "Starten beendet, was gerade auf dem C64 läuft, und startet dieses Spiel.": "Launch ends whatever is running on the C64 and starts this game.",
   "{name} ist aus und lässt sich nicht aus der App einschalten.": "{name} is off and cannot be powered on from the app.",
@@ -790,14 +794,19 @@ const GENRE_EN = {
   "Plattform": "Platform", "Jump 'n' Run": "Run & Jump", "Shoot'em Up": "Shoot'em Up", "Horizontal": "Horizontal",
   "Vertikal": "Vertical", "Action": "Action", "Labyrinth": "Maze", "Abenteuer": "Adventure", "Breakout Spiele": "Breakout games",
   "Text": "Text", "Grafik": "Graphics", "Strategie": "Strategy", "Puzzle": "Puzzle", "Fallen": "Falling blocks",
-  "Überlegung": "Thinking", "Rollenspiele": "Role-playing", "Rennen": "Racing", "Fahren": "Driving", "Simulation": "Simulation",
+  "Denkspiel": "Thinking", "Rollenspiele": "Role-playing", "Rennen": "Racing", "Fahren": "Driving", "Simulation": "Simulation",
   "Sport": "Sports", "Shooter": "Shooter", "Beat'em Up": "Beat'em Up", "Kartenspiele": "Card games", "Brettspiele": "Board games",
   "Flipper": "Pinball", "Gelegenheitsspiel": "Casual", "Geschicklichkeit": "Skill", "Arcade": "Arcade", "Sammlung": "Compilation",
   "Lernspiel": "Educational", "Quiz": "Quiz", "Kampf": "Fighting", "Flug": "Flight", "Musik": "Music", "Verschiedenes": "Miscellaneous",
 };
+/** Ältere Namen, die gespeichert bleiben können (ScreenScraper, eigene Angaben vor 0.9.8): für die Anzeige angleichen. */
+const GENRE_ALT = { "Überlegung": "Denkspiel" };
 function tGenres(s) {
-  if (!s || LANG === "de") return s ?? "";
-  return s.split(", ").map((g) => g.split(" / ").map((p) => GENRE_EN[p.trim()] ?? p).join(" / ")).join(", ");
+  if (!s) return "";
+  return s.split(", ").map((g) => g.split(" / ").map((p) => {
+    const de = GENRE_ALT[p.trim()] ?? p;
+    return LANG === "de" ? de : GENRE_EN[de.trim()] ?? de;
+  }).join(" / ")).join(", ");
 }
 
 /** Zahl im Format der Oberflächensprache. */

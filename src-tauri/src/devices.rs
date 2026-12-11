@@ -261,12 +261,6 @@ pub async fn capture_screen(
     crop: bool,
 ) -> CmdResult<String> {
     let dev = device(&app, device_id)?;
-    if dev.is_bmc64() {
-        return Err(tr!(
-            "BMC64 liefert keine Bildschirmfotos.",
-            "BMC64 provides no screenshots."
-        ));
-    }
     if launch::is_cartridge_ultimate(&dev.product) {
         return Err(tr!(
             "Das 1541 Ultimate II/II+ liefert keine Bildschirmfotos – das geht nur mit Ultimate 64 und C64 Ultimate.",
@@ -280,6 +274,11 @@ pub async fn capture_screen(
         ));
     }
     let png = tauri::async_runtime::spawn_blocking(move || {
+        if dev.is_bmc64() {
+            return bmc64::Bmc64::new(&dev.host, &device_password(&dev.host))
+                .screenshot_png(crop)
+                .map_err(err);
+        }
         if dev.is_bmx() {
             return bmx::Bmx::new(&dev.host, &device_password(&dev.host))
                 .screenshot_png(crop)

@@ -79,7 +79,7 @@ ScreenScraper page) in your browser.</p>
 
 <h3 id="h-devices">Devices (Ultimate, BMC64, BMX, TeensyROM)</h3>
 <ul>
-  <li>Supported: Ultimate 64 (Elite, Elite II), C64 Ultimate and the 1541 Ultimate II, II+ and II+L cartridges (untested; the II
+  <li>Supported: Ultimate 64 (Elite, Elite II), C64 Ultimate and the 1541 Ultimate II, II+ and II+L cartridges (launching and scanning confirmed by users on a II+L with firmware 3.15a; the II
     without plus needs a USB network adapter). With the cartridge, screenshots, automatic title pictures and powering off are
     not available – Breadbin hides them. FTP and “Web Remote
     Control” must be enabled in the device menu.</li>
@@ -87,9 +87,10 @@ ScreenScraper page) in your browser.</p>
     (Ethernet or Wi-Fi) and the <b>Web UI</b> in the BMC64 menu. Breadbin uploads games through the web interface to the
     SD card or a USB stick on the Pi (launch folder e.g. <code>/SD/Breadbin</code>) and starts them via autostart – all
     formats including T64 and TAP. “Search network” finds BMC64 too; if you set a PIN, enter it in the password field
-    under “Edit”. Needs BMC64 5.5.1 or later (5.5.0 often aborts larger uploads). Not possible: swapping disks without a
-    restart, screenshots, switching on and off from the app. An inserted cartridge stays in for the next launch – remove
-    it in the BMC64 menu. BMC64 only starts what the machine it is currently running can handle (C64, C128, VIC-20 …).</li>
+    under “Edit”. Needs BMC64 5.5.1 or later (5.5.0 often aborts larger uploads). From BMC64 5.5.4, “Insert” puts a disk
+    into drive 8 without a restart (disk swap during a game), and Breadbin removes an inserted cartridge before the next
+    launch. With older versions a cartridge stays in – remove it in the BMC64 menu. Screenshots need BMC64 5.6.1 or later.
+    Not possible: switching on and off from the app. BMC64 only starts what the machine it is currently running can handle (C64, C128, VIC-20 …).</li>
   <li><b>BMX</b> (Bare Metal X: bare-metal VICE on the Raspberry Pi 4, 400, 5 and 500) – tested by the BMX
     developer. Turn on the <b>“Remote API”</b> in the BMX menu; if you set a password there, enter it
     in the password field under “Edit”. “Search network” finds BMX (also via UDP broadcast). BMX only allows files in the
@@ -100,8 +101,8 @@ ScreenScraper page) in your browser.</p>
     automatic title picture work too, as do saved games and “Empty launch folder”. Before launching anything other than a
     cartridge, Breadbin removes an inserted cartridge. Not possible: switching on and off from the app. Feedback from BMX
     owners is welcome.</li>
-  <li><b>TeensyROM</b> (cartridge with a Teensy 4.1) – <b>untested</b>: built from the maker's protocol description,
-    without a real device. Turn on <b>“Enable TCP Listener”</b> on the TeensyROM and enter its address by hand (port 2112;
+  <li><b>TeensyROM</b> (cartridge with a Teensy 4.1): launching and scanning confirmed by users, <b>firmware 0.9 or
+    later</b> (0.7 did not work). Turn on <b>“Enable TCP Listener”</b> on the TeensyROM and enter its address by hand (port 2112;
     “Search network” does not find it). Launch folder on the SD card (<code>/SD/Breadbin</code>) or the USB stick
     (<code>/USB/Breadbin</code>); cartridges over 850 KB only from SD. Launchable: PRG, P00, T64 (first program), CRT and
     disks with a <i>single</i> program file (Breadbin sends it as a PRG). Multi-file disk games, G64 and TAP do not work,
@@ -124,7 +125,7 @@ ScreenScraper page) in your browser.</p>
   <li><b>⏻</b> powers the device on or off. Powering on works via Wake-on-WiFi if “Wake On Wi-Fi” is
     enabled on the device; a device that is off is woken up automatically before launching.</li>
   <li><b>■</b> (Stop game) resets the C64 on the device without starting anything new. On the Ultimate and BMX this also
-    ends a running cartridge; on BMC64 it stays in, and TeensyROM returns to its menu.</li>
+    ends a running cartridge (on BMC64 from 5.5.4, otherwise it stays in); TeensyROM returns to its menu.</li>
   <li>If the device has a network password, enter it under “Edit”; it is kept in the system keychain.</li>
   <li><b>New IP address:</b> If the router gives a device a different address, Breadbin finds it again – an Ultimate by its
     ID, other devices by their MAC address (Breadbin remembers both once the device has been reachable). Breadbin only

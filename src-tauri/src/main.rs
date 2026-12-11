@@ -185,7 +185,7 @@ fn export_csv(state: State<AppState>, options: db::Search, path: String) -> CmdR
 /// Zahl der teilbaren Spiele, die noch nicht (oder in anderer Fassung) eingesandt wurden.
 #[tauri::command]
 fn submit_pending_count(state: State<AppState>) -> CmdResult<usize> {
-    share::pending_submission(&state.conn.lock().unwrap())
+    share::submittable(&state.conn.lock().unwrap(), false)
         .map(|g| g.len())
         .map_err(err)
 }
@@ -194,12 +194,7 @@ fn submit_pending_count(state: State<AppState>) -> CmdResult<usize> {
 #[tauri::command]
 fn submission_gaps(state: State<AppState>, all: Option<bool>) -> CmdResult<share::GapReport> {
     let conn = state.conn.lock().unwrap();
-    let games = if all.unwrap_or(false) {
-        share::shareable(&conn)
-    } else {
-        share::pending_submission(&conn)
-    }
-    .map_err(err)?;
+    let games = share::submittable(&conn, all.unwrap_or(false)).map_err(err)?;
     Ok(share::submission_gaps(&games))
 }
 
@@ -397,12 +392,7 @@ async fn community_submit(
     // jeder angenommene Teil gilt sofort als eingesandt, ein späterer Fehler schickt beim nächsten Mal nur den Rest.
     let chunks = {
         let conn = state.conn.lock().unwrap();
-        let games = if all.unwrap_or(false) {
-            share::shareable(&conn)
-        } else {
-            share::pending_submission(&conn)
-        }
-        .map_err(err)?;
+        let games = share::submittable(&conn, all.unwrap_or(false)).map_err(err)?;
         // „Ohne diese senden“: Einträge mit Lücken bleiben offen und gehen beim nächsten Mal mit.
         let skip: std::collections::HashSet<String> =
             skip.unwrap_or_default().into_iter().collect();

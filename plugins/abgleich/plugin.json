@@ -1,0 +1,43 @@
+{
+  "protocol": 1,
+  "id": "abgleich",
+  "version": "0.1.0",
+  "name": {"de": "Abgleich", "en": "Sync"},
+  "description": {
+    "de": "Ordner und Listen mit einem Gerät abgleichen: Neues und Geändertes hinüber, Spielstände auf dem Gerät bleiben.",
+    "en": "Sync folders and lists with a device: new and changed files go over, savegames on the device stay."
+  },
+  "author": "Breadbin",
+  "license": "GPL-3.0-or-later",
+  "help": {"de": "LIESMICH.md", "en": "README.md"},
+  "run": {"windows": "breadbin-abgleich.exe", "macos": "breadbin-abgleich", "linux": "breadbin-abgleich"},
+  "permissions": ["library.read", "devices.read", "device.read", "plan.device"],
+  "actions": [
+    {"id": "sync", "context": "global", "automatic": true,
+     "label": {"de": "Abgleichen …", "en": "Sync …"},
+     "choose": {"key": "profile", "setting": "profiles", "field": "name"}},
+    {"id": "ignore", "context": "internal", "label": {"de": "In Zukunft ignorieren", "en": "Ignore in future"}}
+  ],
+  "settings": [
+    {"key": "backup_dir", "type": "folder",
+     "label": {"de": "Sicherungsordner (leer = Datenordner von Breadbin)", "en": "Backup folder (empty = Breadbin's data folder)"}},
+    {"key": "verify_hash", "type": "bool", "default": false,
+     "label": {"de": "Nach dem Schreiben auch die Prüfsumme kontrollieren (langsamer)", "en": "Also check the checksum after writing (slower)"}},
+    {"key": "profiles", "type": "group_list", "default": [],
+     "label": {"de": "Profile", "en": "Profiles"},
+     "fields": [
+       {"key": "name", "type": "string", "label": {"de": "Name", "en": "Name"}},
+       {"key": "source", "type": "folder_or_list", "label": {"de": "Quelle (Ordner oder Liste)", "en": "Source (folder or list)"}},
+       {"key": "device", "type": "device", "label": {"de": "Gerät", "en": "Device"}},
+       {"key": "target", "type": "device_folder", "label": {"de": "Zielordner auf dem Gerät", "en": "Target folder on the device"}},
+       {"key": "more_targets", "type": "device_folders", "default": [], "label": {"de": "Weitere Ziele", "en": "More targets"}},
+       {"key": "include", "type": "patterns", "default": [], "label": {"de": "Nur diese Dateien (Muster, leer = alle)", "en": "Only these files (patterns, empty = all)"}},
+       {"key": "include_formats", "type": "formats", "default": [], "label": {"de": "Nur diese Formate (leer = alle)", "en": "Only these formats (empty = all)"}},
+       {"key": "exclude", "type": "patterns", "default": [], "label": {"de": "Auslassen (Muster)", "en": "Exclude (patterns)"}},
+       {"key": "overwrite", "type": "choice", "choices": ["changed", "never", "always"], "default": "changed",
+        "label": {"de": "Vorhandene Dateien überschreiben", "en": "Overwrite existing files"}},
+       {"key": "device_only", "type": "choice", "choices": ["suggest", "ignore"], "default": "suggest",
+        "label": {"de": "Dateien nur auf dem Gerät", "en": "Files only on the device"}}
+     ]}
+  ]
+}

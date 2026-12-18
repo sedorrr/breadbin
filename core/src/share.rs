@@ -124,6 +124,19 @@ pub struct SharedGame {
     pub party: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub place: Option<u32>,
+    /// Plattform (vorbereitet seit 0.9.9); fehlt beim C64, damit Fingerabdruck und Dateien aller bisherigen Einträge
+    /// gleich bleiben. Andere Werte nimmt erst eine Fassung an, die die Plattform kennt ([`crate::db::PLATFORMS`]).
+    #[serde(skip_serializing_if = "is_empty")]
+    pub platform: String,
+}
+
+/// Plattform fürs Austauschformat: C64 bleibt leer.
+fn platform_field(p: &str) -> String {
+    match crate::db::normalize_platform(p) {
+        Some(crate::db::DEFAULT_PLATFORM) => String::new(),
+        Some(x) => x.to_string(),
+        None => p.trim().to_ascii_lowercase(),
+    }
 }
 
 #[derive(Debug, Default, Clone, Serialize)]
@@ -213,7 +226,8 @@ pub fn shareable(conn: &Connection) -> Result<Vec<Shareable>> {
 fn shareable_where(conn: &Connection, only: Option<&str>) -> Result<Vec<Shareable>> {
     let mut st = conn.prepare(
         "SELECT c.sha1, c.md5, c.crc32, c.size, c.format, m.title, m.year, m.publisher, m.developer,
-                m.genres, m.players, m.synopsis, m.game_id, m.synopsis_en, m.kind, m.grp, m.party, m.place
+                m.genres, m.players, m.synopsis, m.game_id, m.synopsis_en, m.kind, m.grp, m.party, m.place,
+                c.platform
          FROM metadata m JOIN contents c ON c.sha1 = m.sha1
          WHERE m.provider = ?1 AND m.status = 'ok' AND (?2 IS NULL OR m.sha1 = ?2)
          ORDER BY c.sha1",
@@ -246,6 +260,7 @@ fn shareable_where(conn: &Connection, only: Option<&str>) -> Result<Vec<Shareabl
                 place: r
                     .get::<_, Option<i64>>(17)?
                     .and_then(|p| u32::try_from(p).ok()),
+                platform: platform_field(&opt(r.get(18)?)),
                 ..texts_fields(opt(r.get(11)?), opt(r.get(13)?))
             })
         })?
@@ -393,6 +408,8 @@ pub struct Compare {
     group: String,
     party: String,
     place: Option<u32>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    platform: String,
     images: BTreeMap<String, String>,
 }
 
@@ -413,6 +430,7 @@ impl Compare {
             group: t(&g.group),
             party: t(&g.party),
             place: g.place,
+            platform: platform_field(&g.platform),
             images,
         }
     }
@@ -456,6 +474,7 @@ impl Compare {
             && f(&self.group, &other.group)
             && f(&self.party, &other.party)
             && (self.place.is_none() || self.place == other.place)
+            && self.platform == other.platform
             && self
                 .images
                 .iter()
@@ -1109,6 +1128,15 @@ pub fn submit_file(
 /// Lädt die Gemeinschaftsdaten (Austauschdatei) von `url` in eine temporäre Datei – ohne die
 /// Datenbank zu sperren; danach [`import`] und die Datei löschen.
 pub fn download(url: &str, user_agent: &str) -> Result<std::path::PathBuf> {
+    download_with(url, user_agent, &mut |_, _| {})
+}
+
+/// Wie [`download`], meldet unterwegs `(geladene Bytes, Gesamtgröße falls bekannt)`.
+pub fn download_with(
+    url: &str,
+    user_agent: &str,
+    progress: &mut dyn FnMut(u64, Option<u64>),
+) -> Result<std::path::PathBuf> {
     // http nur für einen Testserver auf diesem Rechner.
     let local = url.starts_with("http://localhost") || url.starts_with("http://127.0.0.1");
     ensure!(
@@ -1139,11 +1167,28 @@ pub fn download(url: &str, user_agent: &str) -> Result<std::path::PathBuf> {
         )
     );
     let tmp = std::env::temp_dir().join(format!("breadbin-db-{}.zip", std::process::id()));
+    let total = resp
+        .headers()
+        .get("content-length")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok());
     let mut data = Vec::new();
-    resp.body_mut()
-        .as_reader()
-        .take(MAX_DOWNLOAD + 1)
-        .read_to_end(&mut data)?;
+    let mut reader = resp.body_mut().as_reader().take(MAX_DOWNLOAD + 1);
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut last = std::time::Instant::now();
+    progress(0, total);
+    loop {
+        let n = reader.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        data.extend_from_slice(&buf[..n]);
+        if last.elapsed() >= std::time::Duration::from_millis(200) {
+            progress(data.len() as u64, total);
+            last = std::time::Instant::now();
+        }
+    }
+    progress(data.len() as u64, total);
     ensure!(
         data.len() as u64 <= MAX_DOWNLOAD,
         tr!("Gemeinschaftsdaten zu groß", "Community data too large")
@@ -1364,6 +1409,14 @@ fn check_game(g: &SharedGame) -> Result<()> {
         )
     );
     ensure!(
+        crate::db::normalize_platform(&g.platform).is_some(),
+        tr!(
+            "Plattform „{}“ kennt diese Fassung von Breadbin nicht",
+            "this version of Breadbin does not know the platform '{}'",
+            g.platform
+        )
+    );
+    ensure!(
         is_hex(&g.sha1, 40),
         tr!("ungültige Prüfsumme", "invalid checksum")
     );
@@ -1500,6 +1553,16 @@ fn fill_own(
 }
 
 pub fn import(conn: &mut Connection, media_dir: &Path, path: &Path) -> Result<ImportReport> {
+    import_with(conn, media_dir, path, &mut |_, _| {})
+}
+
+/// Wie [`import`], meldet unterwegs `(eingelesene Spiele, Spiele insgesamt)`.
+pub fn import_with(
+    conn: &mut Connection,
+    media_dir: &Path,
+    path: &Path,
+    progress: &mut dyn FnMut(usize, usize),
+) -> Result<ImportReport> {
     let mut src = Source::open(path)?;
     let manifest: Manifest = serde_json::from_slice(&src.read(MANIFEST, MAX_JSON)?).context(
         tr!("keine gültige Austauschdatei", "not a valid exchange file"),
@@ -1532,7 +1595,14 @@ pub fn import(conn: &mut Connection, media_dir: &Path, path: &Path) -> Result<Im
     };
     let prefer = prefer_shared(conn)?;
     let tx = conn.transaction()?;
-    for name in names {
+    let total = names.len();
+    let mut last = std::time::Instant::now();
+    progress(0, total);
+    for (i, name) in names.into_iter().enumerate() {
+        if last.elapsed() >= std::time::Duration::from_millis(200) {
+            progress(i, total);
+            last = std::time::Instant::now();
+        }
         let result = (|| -> Result<()> {
             let g: SharedGame = serde_json::from_slice(&src.read(&name, MAX_JSON)?)?;
             check_game(&g)?;
@@ -1595,6 +1665,12 @@ pub fn import(conn: &mut Connection, media_dir: &Path, path: &Path) -> Result<Im
                 [&g.sha1],
             )?;
             let (de, en) = texts_of(&g);
+            if let Some(p) = crate::db::normalize_platform(&g.platform) {
+                tx.execute(
+                    "UPDATE contents SET platform = ? WHERE sha1 = ?",
+                    params![p, g.sha1],
+                )?;
+            }
             tx.execute(
                 "INSERT OR REPLACE INTO metadata(sha1, provider, status, game_id, title, synopsis, year, publisher,
                                                  developer, genres, players, rating, fetched_at, synopsis_en, history,
@@ -1644,6 +1720,7 @@ pub fn import(conn: &mut Connection, media_dir: &Path, path: &Path) -> Result<Im
             report.errors.push(format!("{name}: {e:#}"));
         }
     }
+    progress(total, total);
     tx.commit()?;
     Ok(report)
 }
@@ -1824,6 +1901,51 @@ mod tests {
     }
 
     #[test]
+    fn plattform_vorbereitet() {
+        let (dir, conn) = library(&["eigen.prg"]);
+        let media = dir.path().join("media");
+        let own = sha1_of(&conn, "eigen");
+        let m = metadata::OwnMeta {
+            title: "Paradroid".into(),
+            ..Default::default()
+        };
+        metadata::save_own(&conn, std::slice::from_ref(&own), &m, false).unwrap();
+        let platform: String = conn
+            .query_row(
+                "SELECT platform FROM contents WHERE sha1 = ?",
+                [&own],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(platform, "c64", "Standard für alles Bisherige");
+        // C64 schreibt das Feld nicht: Datei und Fingerabdruck bleiben wie vor 0.9.9.
+        let sh = shareable(&conn).unwrap();
+        assert!(sh[0].0.platform.is_empty());
+        let json = serde_json::to_string(&sh[0].0).unwrap();
+        assert!(!json.contains("platform"), "{json}");
+        let without = fingerprint(&sh[0]);
+        let mut explicit = sh[0].clone();
+        explicit.0.platform = String::new();
+        assert_eq!(fingerprint(&explicit), without);
+        // Rundweg: einlesen geht, Inhalt bleibt C64.
+        let out = dir.path().join("teilen.zip");
+        export(&conn, &media, &out, "Breadbin test").unwrap();
+        let (dir2, mut conn2) = library(&["eigen.prg"]);
+        let r = import(&mut conn2, &dir2.path().join("media"), &out).unwrap();
+        assert_eq!((r.imported, r.errors.len()), (1, 0));
+        // Noch nicht freigeschaltete Plattformen lehnt das Einlesen ab.
+        let c16 = SharedGame {
+            platform: "c16".into(),
+            ..Default::default()
+        };
+        let err = check_game(&c16).unwrap_err().to_string();
+        assert!(err.contains("c16"), "{err}");
+        assert_eq!(db::normalize_platform(""), Some("c64"));
+        assert_eq!(db::normalize_platform(" C64 "), Some("c64"));
+        assert_eq!(db::normalize_platform("vc20"), None);
+    }
+
+    #[test]
     fn weitere_szenen_teilen() {
         let (dir, conn) = library(&["eigen.prg"]);
         let media = dir.path().join("media");
@@ -1863,8 +1985,15 @@ mod tests {
         );
 
         let (dir2, mut conn2) = library(&["eigen.prg"]);
-        let r = import(&mut conn2, &dir2.path().join("media"), &out).unwrap();
+        let mut seen = Vec::new();
+        let r = import_with(&mut conn2, &dir2.path().join("media"), &out, &mut |d, t| {
+            seen.push((d, t))
+        })
+        .unwrap();
         assert_eq!((r.imported, r.errors.len()), (1, 0));
+        // Zwischenstand beginnt bei 0 und endet bei „alle eingelesen“.
+        assert_eq!(seen.first(), Some(&(0, 1)));
+        assert_eq!(seen.last(), Some(&(1, 1)));
         let kinds: Vec<String> = db::details(&conn2, &own)
             .unwrap()
             .media

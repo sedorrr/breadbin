@@ -87,6 +87,21 @@ fn read_prompt(conn: &mut TcpStream) -> Result<String> {
     }
 }
 
+/// Liegengebliebene Ausgabe verwerfen (VICE schickt die Eingabeaufforderung manchmal doppelt; sonst
+/// hielte [`read_prompt`] die alte für die Antwort auf den nächsten Befehl).
+fn drain(conn: &mut TcpStream) {
+    if conn.set_nonblocking(true).is_err() {
+        return;
+    }
+    let mut chunk = [0u8; 4096];
+    while let Ok(n) = conn.read(&mut chunk) {
+        if n == 0 {
+            break;
+        }
+    }
+    let _ = conn.set_nonblocking(false);
+}
+
 /// Befehl an das zuletzt gestartete VICE schicken und danach weiterlaufen lassen.
 fn command(line: &str) -> Result<String> {
     let mut sessions = SESSIONS.lock().unwrap();
@@ -120,6 +135,7 @@ fn command(line: &str) -> Result<String> {
     }
     let conn = s.conn.as_mut().unwrap();
     let result = (|| -> Result<String> {
+        drain(conn);
         conn.write_all(format!("{line}\n").as_bytes())?;
         let answer = read_prompt(conn)?;
         conn.write_all(b"x\n")?;
@@ -174,6 +190,41 @@ pub fn attach(image: &Path, short_name: &str) -> Result<()> {
         ));
     }
     Ok(())
+}
+
+/// So viele Zeichen je `keybuf`-Befehl; längere Texte schneidet VICE sonst ab (KERNAL-Puffer).
+const KEYBUF_CHUNK: usize = 8;
+
+/// PETSCII-Zeichen in den Tastaturpuffer des laufenden VICE tippen (Textmonitor `keybuf`).
+/// Wirkt nur bei Programmen, die über den KERNAL lesen (BASIC, GETIN), nicht bei eigener Matrixabfrage.
+pub fn keybuf(petscii: &[u8]) -> Result<()> {
+    for (i, chunk) in petscii.chunks(KEYBUF_CHUNK).enumerate() {
+        if i > 0 {
+            // Der KERNAL leert den Puffer mit 60 Hz; bis 8 Zeichen reicht eine kurze Pause.
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        command(&format!("keybuf {}", keybuf_text(chunk)))?;
+    }
+    Ok(())
+}
+
+/// PETSCII → Argument für `keybuf` (ohne Anführungszeichen, sonst tippt VICE sie mit):
+/// Buchstaben klein (= ungeshiftet), alles Weitere als `\xNN` – auch RETURN: `\n` wirkt nicht mehr,
+/// sobald vorher ein `screenshot`-Befehl lief (VICE 3.9 SDL, gemessen), `\x0d` wirkt immer.
+fn keybuf_text(petscii: &[u8]) -> String {
+    petscii
+        .iter()
+        .map(|&b| match b {
+            0x41..=0x5A => ((b + 0x20) as char).to_string(),
+            0x21..=0x3F | 0x5B | 0x5D => (b as char).to_string(),
+            _ => format!("\\x{b:02x}"),
+        })
+        .collect()
+}
+
+/// Laufendes VICE zurücksetzen (Soft-Reset).
+pub fn reset() -> Result<()> {
+    command("reset 0").map(|_| ())
 }
 
 /// Bildschirmfoto des laufenden VICE als PNG. `crop` schneidet den Rahmen ab (320 × 200).
@@ -254,6 +305,15 @@ fn alive(conn: &TcpStream) -> bool {
         Ok(0) => false,
         Ok(_) => true,
         Err(e) => e.kind() == std::io::ErrorKind::WouldBlock,
+    }
+}
+
+#[cfg(test)]
+mod keybuf_tests {
+    #[test]
+    fn text_fuer_keybuf() {
+        assert_eq!(super::keybuf_text(b"LOAD\"*\",8,1\r"), "load\"*\",8,1\\x0d");
+        assert_eq!(super::keybuf_text(&[0x85, 0x20, 0xC1]), "\\x85\\x20\\xc1");
     }
 }
 

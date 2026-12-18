@@ -13,6 +13,7 @@
   <a href="#h-mine">Lists and notes</a>
   <a href="#h-share">Share</a>
   <a href="#h-propose">Proposals</a>
+  <a href="#h-plugins">Extensions</a>
   <a href="#h-keys">Keyboard and mouse</a>
   <a href="#h-trouble">Troubleshooting</a>
   <a href="#h-data">Your data</a>
@@ -112,18 +113,22 @@ ScreenScraper page) in your browser.</p>
   <li><b>Launch folder</b>: Breadbin copies games there that aren't on the device yet. <b>⋯ → “Empty
     launch folder”</b> only deletes files Breadbin put there – disks with saved games stay.</li>
   <li><b>Saved games</b>: if a game saves to a disk Breadbin copied over, the file in the launch folder changes.
-    <b>“Fetch saved game …”</b> in the details of a disk game (next to “Launch”) fetches the saved games of that game,
-    the <b>⤓</b> button in the device row (or <b>⋯ → “Fetch saved games …”</b>) all changed disks – to a folder of your choice, as
+    <b>“Fetch saved games …”</b> in the details of a disk game (next to “Launch”) fetches the saved games of that game,
+    <b>⋯ → “Fetch saved games …”</b> in the device row all changed disks – to a folder of your choice, as
     “Title (saved game 1a2b3c4d).d64”. If that folder is a source, they appear as versions of their own after the
     scan. If the disk was already on the device (nothing copied), the game saves straight into that file.</li>
   <li><b>Copy to the device</b>: mark several rows (Cmd- or Ctrl-click, Shift-click), then “Copy to device …”.
     The games end up with their own names in a folder on the stick – handy for favourites or one of your lists,
     which you then find in the Ultimate menu without a computer. Whatever is already on the device is not copied
     again.</li>
-  <li>Next to the device you see its <b>firmware</b> and, if needed, a <b>⚠</b> with hints on what does not work
+  <li>The <b>dot before the name</b> shows whether the device is on (green) or off (red); click it to check again. Breadbin
+    also checks again when you return to the window. <b>▶</b> marks the <b>launch target</b> where “Launch” in the details
+    starts games; change it there or with <b>⋯ → “Use as launch target”</b>.</li>
+  <li>Next to the device you see its <b>firmware</b> and, if needed, a <b>⚠</b> with hints (click to show them) on what does not work
     with it (for example firmware that is too old, or JiffyDOS as KERNAL – tapes do not load with it).</li>
-  <li><b>⏻</b> powers the device on or off. Powering on works via Wake-on-WiFi if “Wake On Wi-Fi” is
-    enabled on the device; a device that is off is woken up automatically before launching.</li>
+  <li><b>⏻</b> appears when a device is off and powers it on. This works via Wake-on-WiFi if “Wake On Wi-Fi” is
+    enabled on the device; a device that is off is woken up automatically before launching. Power off is in the
+    <b>⋯</b> menu.</li>
   <li><b>■</b> (Stop game) resets the C64 on the device without starting anything new. On the Ultimate and BMX this also
     ends a running cartridge (on BMC64 from 5.5.4, otherwise it stays in); TeensyROM returns to its menu.</li>
   <li>If the device has a network password, enter it under “Edit”; it is kept in the system keychain.</li>
@@ -317,6 +322,36 @@ ScreenScraper page) in your browser.</p>
   genres are picked from ScreenScraper's lists; each genre is sent as its own proposal. The dialog shows what ScreenScraper
   has now; nothing is sent until you confirm. ScreenScraper adds games it does not know by itself once several members
   look them up.</p>
+
+<h3 id="h-plugins">Extensions (plugins)</h3>
+<p>Plugins add more functions to Breadbin, such as syncing with devices or a remote control. Each plugin is a
+  program of its own. You find them in the <b>“Extensions”</b> section of the sidebar.</p>
+<ul>
+  <li><b>Switching on:</b> every plugin starts switched off. When you switch one on, Breadbin shows what it may do
+    (e.g. “read on devices”, “plans for devices”). Only switch on plugins you trust. <b>Turn off</b> hides everything
+    again; the plugin's stored data stays.</li>
+  <li><b>Guide …</b> opens a window of its own with description, permissions, everything the plugin offers and its
+    guide. <b>Settings …</b> opens the plugin's form.</li>
+  <li><b>Where plugins show up:</b> as buttons at the plugin, as buttons at games (details, marked games, right-click
+    in the list), in the ⋯ menu of devices, at the lists in the “Manage lists …” dialog, as a column in the list
+    (clicking its header sorts), as a section in the details, as a card in the
+    sidebar (above “Extensions”) or as a window of its own. Style plugins change colours and buttons.</li>
+  <li><b>Preview:</b> plugins change no files themselves. They propose changes, Breadbin shows them as a preview with
+    tick boxes; only <b>“Run”</b> carries them out. Deletions are never pre-ticked.</li>
+  <li><b>History …</b> lists what plugins have carried out. Breadbin backed up overwritten and deleted files
+    beforehand; <b>“Restore …”</b> writes them back and removes newly created files.</li>
+  <li><b>Automation …</b> runs suitable actions at program start or at fixed times, optionally waking the device
+    before and powering it off afterwards. Without preview: only new and changed files are transferred, nothing is
+    ever deleted. It only runs while Breadbin is open; a missed time lapses.</li>
+  <li><b>Plugins by Breadbin:</b> <b>Sync</b> (sync a folder or list with a folder on devices, saves stay),
+    <b>Back up savegames</b> (fetch saves from all devices to the computer), <b>Remote control</b> (picture, joystick,
+    keys and buttons for devices and VICE in one window), <b>Pin list</b> (keep games for later) and
+    <b>C64 colours</b> (Breadbin in the colours of the C64, C128, SX-64 or your own). Which of them come with your
+    version is shown by the label “bundled”.</li>
+  <li><b>More plugins</b> go as folders into the plugin folder whose path is shown at the bottom of the section.
+    Breadbin loads nothing from the internet. A plugin that cannot be read appears as “Broken” with a reason.
+    How to write plugins yourself is described in the Breadbin repository on GitHub in <code>docs/plugins.md</code>.</li>
+</ul>
 
 <h3 id="h-keys">Keyboard and mouse</h3>
 <table class="help-keys">

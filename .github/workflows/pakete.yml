@@ -104,6 +104,8 @@ jobs:
           mkdir -p target/release/bundle/portable/Breadbin/BreadbinData
           cp target/release/breadbin.exe target/release/bundle/portable/Breadbin/Breadbin.exe
           cp "packaging/windows/BreadbinData - Lies mich - Read me.txt" target/release/bundle/portable/Breadbin/BreadbinData/
+          # Mitgelieferte Plugins: die App sucht sie neben der exe im Ordner plugins (gebaut von packaging/plugins-bauen.sh).
+          cp -R src-tauri/bundled-plugins target/release/bundle/portable/Breadbin/plugins
           cd target/release/bundle/portable
           7z a -tzip "Breadbin_${version}_x64-portable.zip" Breadbin
 

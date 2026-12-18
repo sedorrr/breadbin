@@ -331,9 +331,26 @@ fn device(app: &AppHandle, id: i64) -> CmdResult<Device> {
 pub async fn device_status(app: AppHandle, id: i64) -> CmdResult<DeviceStatus> {
     let dev = device(&app, id)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let (st, unique_id, lan_mac) = status_of(&dev);
+        let (mut st, unique_id, lan_mac, reported_wifi) = status_of(&dev);
         if st.online {
             remember_identity(&app, &dev, &unique_id, &lan_mac);
+            // WLAN-MAC fehlt (etwa beim Eintragen ausgeschaltet, oder ältere C64-Ultimate-Firmware meldet sie nicht):
+            // nachtragen, sobald das Gerät erreichbar ist – zuerst, was es selbst meldet, sonst aus dem ARP-Speicher,
+            // wenn es über WLAN erreichbar ist. Danach lässt es sich per Wake-on-WiFi einschalten.
+            let ultimate = !dev.is_bmc64() && !dev.is_bmx() && !dev.is_teensyrom();
+            if ultimate
+                && dev.wifi_mac.is_empty()
+                && let Some(mac) = power::normalize_mac(&reported_wifi).or_else(|| {
+                    power::wifi_mac_from_arp(power::arp_mac(dev.host.trim()).as_deref(), &lan_mac)
+                })
+            {
+                let state = app.state::<AppState>();
+                if launch::remember_wifi_mac(&state.conn.lock().unwrap(), dev.id, &mac)
+                    .unwrap_or(false)
+                {
+                    st.can_wake = true;
+                }
+            }
         }
         st
     })
@@ -341,8 +358,8 @@ pub async fn device_status(app: AppHandle, id: i64) -> CmdResult<DeviceStatus> {
     .map_err(err)
 }
 
-/// Status eines Geräts unter seiner gespeicherten Adresse; dazu die Kennung (nur Ultimate).
-fn status_of(dev: &Device) -> (DeviceStatus, String, String) {
+/// Status eines Geräts unter seiner gespeicherten Adresse; dazu Kennung, LAN- und gemeldete WLAN-MAC (nur Ultimate).
+fn status_of(dev: &Device) -> (DeviceStatus, String, String, String) {
     let password = device_password(&dev.host);
     if dev.is_bmc64() {
         let st = bmc64::quick_status(&dev.host, &password);
@@ -355,6 +372,7 @@ fn status_of(dev: &Device) -> (DeviceStatus, String, String) {
                 kernal: String::new(),
                 hints: st.as_ref().map(bmc64::hints).unwrap_or_default(),
             },
+            String::new(),
             String::new(),
             String::new(),
         );
@@ -372,6 +390,7 @@ fn status_of(dev: &Device) -> (DeviceStatus, String, String) {
             },
             String::new(),
             String::new(),
+            String::new(),
         );
     }
     if dev.is_teensyrom() {
@@ -387,10 +406,11 @@ fn status_of(dev: &Device) -> (DeviceStatus, String, String) {
             },
             String::new(),
             String::new(),
+            String::new(),
         );
     }
     let online = power::is_online(&dev.host, &password);
-    let (firmware, kernal, product, unique_id, lan_mac) = if online {
+    let (firmware, kernal, product, unique_id, lan_mac, wifi_mac) = if online {
         let rest = launch::Rest::new(&dev.host, &password);
         let info = rest.info().unwrap_or_default();
         let product = if info.product.is_empty() {
@@ -398,8 +418,12 @@ fn status_of(dev: &Device) -> (DeviceStatus, String, String) {
         } else {
             info.product
         };
-        let (uid, lan) = (info.unique_id.clone(), info.ethernet_mac.clone());
-        (info.firmware, rest.kernal(), product, uid, lan)
+        let (uid, lan, wifi) = (
+            info.unique_id.clone(),
+            info.ethernet_mac.clone(),
+            info.wifi_mac.clone(),
+        );
+        (info.firmware, rest.kernal(), product, uid, lan, wifi)
     } else {
         Default::default()
     };
@@ -415,7 +439,7 @@ fn status_of(dev: &Device) -> (DeviceStatus, String, String) {
         firmware,
         kernal,
     };
-    (st, unique_id, lan_mac)
+    (st, unique_id, lan_mac, wifi_mac)
 }
 
 /// Kennung und MAC einmal je Programmlauf und Gerät merken (die MAC steht nach dem Gespräch im ARP-Speicher;

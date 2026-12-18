@@ -5,6 +5,7 @@
 //! erledigt `breadbin-core`; hier stehen nur die Befehle für die Oberfläche.
 
 mod devices;
+mod plugins;
 mod scraper;
 
 use breadbin_core::tr;
@@ -221,23 +222,69 @@ async fn export_share(state: State<'_, AppState>, path: String) -> CmdResult<usi
 
 /// Gemeinschaftsdaten von der eingestellten Adresse laden und einlesen.
 #[tauri::command]
-async fn community_update(state: State<'_, AppState>) -> CmdResult<share::ImportReport> {
+async fn community_update(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CmdResult<share::ImportReport> {
     let url = scraper::community_url(&state);
-    let agent = concat!("Breadbin/", env!("CARGO_PKG_VERSION"));
-    // Erst laden (Datenbank frei), dann einlesen.
-    let file = tauri::async_runtime::spawn_blocking(move || share::download(&url, agent))
-        .await
-        .map_err(err)?
-        .map_err(err)?;
-    let result =
-        share::import(&mut state.conn.lock().unwrap(), &state.media_dir, &file).map_err(err);
-    let _ = std::fs::remove_file(&file);
-    let report = result?;
+    let report = community_fetch_import(&app, &state, url).await?;
     // Merken, damit die selbsttätige Aktualisierung diesen Stand nicht noch einmal lädt.
     let conn = state.conn.lock().unwrap();
     db::set_setting(&conn, "community_checked", &unix_now().to_string()).map_err(err)?;
     db::set_setting(&conn, "community_created", &report.created.to_string()).map_err(err)?;
     Ok(report)
+}
+
+/// Zwischenstand beim Laden der Gemeinschaftsdaten (Ereignis `community-progress`).
+#[derive(Clone, serde::Serialize)]
+struct CommunityProgress {
+    /// `download` oder `import`.
+    phase: &'static str,
+    done: u64,
+    total: Option<u64>,
+}
+
+/// Gemeinschaftsdaten laden (Datenbank frei) und einlesen; meldet unterwegs den Stand.
+async fn community_fetch_import(
+    app: &AppHandle,
+    state: &AppState,
+    url: String,
+) -> CmdResult<share::ImportReport> {
+    let agent = concat!("Breadbin/", env!("CARGO_PKG_VERSION"));
+    let a = app.clone();
+    let file = tauri::async_runtime::spawn_blocking(move || {
+        share::download_with(&url, agent, &mut |done, total| {
+            let _ = a.emit(
+                "community-progress",
+                CommunityProgress {
+                    phase: "download",
+                    done,
+                    total,
+                },
+            );
+        })
+    })
+    .await
+    .map_err(err)?
+    .map_err(err)?;
+    let result = share::import_with(
+        &mut state.conn.lock().unwrap(),
+        &state.media_dir,
+        &file,
+        &mut |done, total| {
+            let _ = app.emit(
+                "community-progress",
+                CommunityProgress {
+                    phase: "import",
+                    done: done as u64,
+                    total: Some(total as u64),
+                },
+            );
+        },
+    )
+    .map_err(err);
+    let _ = std::fs::remove_file(&file);
+    result
 }
 
 fn unix_now() -> i64 {
@@ -262,6 +309,7 @@ fn due(conn: &Connection, key: &str, secs: i64) -> bool {
 /// `None` = nichts zu tun.
 #[tauri::command]
 async fn community_auto_update(
+    app: AppHandle,
     state: State<'_, AppState>,
 ) -> CmdResult<Option<share::ImportReport>> {
     {
@@ -297,14 +345,7 @@ async fn community_auto_update(
         .map_err(err)?;
         return Ok(None);
     }
-    let file = tauri::async_runtime::spawn_blocking(move || share::download(&url, agent))
-        .await
-        .map_err(err)?
-        .map_err(err)?;
-    let result =
-        share::import(&mut state.conn.lock().unwrap(), &state.media_dir, &file).map_err(err);
-    let _ = std::fs::remove_file(&file);
-    let report = result?;
+    let report = community_fetch_import(&app, &state, url).await?;
     let conn = state.conn.lock().unwrap();
     db::set_setting(&conn, "community_checked", &unix_now().to_string()).map_err(err)?;
     db::set_setting(&conn, "community_created", &report.created.to_string()).map_err(err)?;
@@ -808,9 +849,38 @@ fn main() {
                 scan_cancel: Mutex::new(None),
                 scrape_cancel: Mutex::new(None),
             });
+            app.manage(plugins::PluginState::default());
+            plugins::start_scheduler(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            plugins::plugins_list,
+            plugins::plugin_set_enabled,
+            plugins::plugin_save_settings,
+            plugins::plugin_run,
+            plugins::plugin_cancel,
+            plugins::plan_execute,
+            plugins::plan_discard,
+            plugins::plugin_row_action,
+            plugins::panel_targets,
+            plugins::panel_screen,
+            plugins::panel_input,
+            plugins::panel_text,
+            plugins::panel_button,
+            plugins::panel_view,
+            plugins::plugin_help_text,
+            plugins::plugin_help_open,
+            plugins::plugin_help_page,
+            plugins::plugin_ui,
+            plugins::plugin_styles,
+            plugins::plugin_query,
+            plugins::journal_runs,
+            plugins::journal_restore_preview,
+            plugins::journal_restore,
+            plugins::jobs_list,
+            plugins::job_save,
+            plugins::job_delete,
+            plugins::job_run_now,
             list_sources,
             add_folder,
             remove_source,
@@ -895,7 +965,17 @@ fn main() {
         ])
         .build(tauri::generate_context!())
         .expect("Fehler beim Start der App")
-        .run(|_, event| {
+        .run(|app, event| {
+            // Hauptfenster zu: offene Plugin-Fenster (Fernbedienung) mit schließen.
+            if let tauri::RunEvent::WindowEvent {
+                label,
+                event: tauri::WindowEvent::Destroyed,
+                ..
+            } = &event
+                && label == "main"
+            {
+                plugins::close_all_panels(app);
+            }
             // Laufendes VICE nicht mit Breadbin abstürzen lassen (Monitor-Verbindung übergeben).
             if let tauri::RunEvent::Exit = event {
                 breadbin_core::vicemon::hand_over_on_exit();

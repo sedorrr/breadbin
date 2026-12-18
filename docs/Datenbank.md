@@ -28,8 +28,8 @@ Die Datenbank ist Arbeitsspeicher der App, keine Schnittstelle: Zum Weitergeben 
 
 | Tabelle | Inhalt |
 | --- | --- |
-| `sources` | Quellen: Ordner, Netzlaufwerke, Gerätesticks (`kind`, `location`, Schnellscan) |
-| `contents` | je Inhalt (Spieldatei, bei ZIP das ausgepackte Abbild) Prüfsummen, Größe, Format, Name im Abbild, technische Angabe (`detail`, deutsch gespeichert) |
+| `sources` | Quellen: Ordner, Netzlaufwerke, Gerätesticks (`kind`, `location`, Schnellscan, `platform` als Vorgabe) |
+| `contents` | je Inhalt (Spieldatei, bei ZIP das ausgepackte Abbild) Prüfsummen, Größe, Format, Name im Abbild, technische Angabe (`detail`, deutsch gespeichert), Plattform (`platform`, Standard `c64`; vorbereitet seit 0.9.9, freigeschaltet ist nur der C64 – mit der ersten weiteren Plattform steigt die Datenbank-Version) |
 | `entries` | Verzeichnis eines Abbilds (Dateinamen auf der Diskette) |
 | `files` | Fundorte: Quelle, Pfad, ZIP-Mitglied, Titel/Jahr/Herausgeber aus dem Dateinamen, Ordner für Diskettenreihen |
 | `metadata` | Angaben je Inhalt: `provider` (`screenscraper`, `own`, `own:edited`, `shared`), Status, Titel, Jahr, Genres, Beschreibung DE/EN, Art (`kind`, NULL = Spiel), Gruppe (`grp`), Party, Platz, Herkunft `history` (JSON, nur Gemeinschaftsangaben) … |

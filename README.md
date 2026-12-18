@@ -132,7 +132,9 @@ and are not distributed with the app.
 | `src-tauri/` | Tauri 2 app: commands for the UI, configuration, icons |
 | `ui/` | User interface (HTML, CSS, JavaScript without a build step) |
 | `packaging/` | Extra files for the packages (macOS “read me first”) |
-| `docs/` | Guides (German) |
+| `plugin-sdk/` | Crate for plugins in Rust: protocol, manifest and plan types |
+| `plugins/` | Plugins by Breadbin (sync, savegames, remote control, pin list, C64 colours) |
+| `docs/` | Guides, e.g. the [plugin developer guide](docs/plugins.md) |
 
 The database lives in the app’s data folder (macOS:
 `~/Library/Application Support/de.dersedor.breadbin/spiele.sqlite`), pictures next to it in `media`.

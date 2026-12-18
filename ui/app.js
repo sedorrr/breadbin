@@ -135,11 +135,15 @@ async function loadSources() {
 async function loadStats() {
   const s = await invoke("stats");
   $("#stats-count").textContent = nf(s.files);
+  $("#stats-count").title = t("{n} Dateien in allen Quellen", { n: nf(s.files) });
   invoke("share_count").then((n) => {
     $("#share-count").textContent = n ? nf(n) : "";
+    $("#share-count").title = t("{n} selbst geschriebene Einträge, die sich teilen lassen", { n: nf(n) });
   }).catch(() => {});
   // Beschreibungsstand für die Karte oben in der Seitenleiste.
   const open = Math.max(0, s.contents - s.with_meta - s.not_found);
+  $("#ss-count").textContent = open ? t("{n} offen", { n: nf(open) }) : "";
+  $("#ss-count").title = t("{n} Inhalte ohne Beschreibung", { n: nf(open) });
   $("#ss-bar").style.width = s.contents ? `${((s.with_meta + s.not_found) / s.contents) * 100}%` : "0";
   $("#ss-progress-text").textContent = s.contents
     ? t("{ok} mit Beschreibung · {nf} nicht gefunden · {open} offen", { ok: nf(s.with_meta), nf: nf(s.not_found), open: nf(open) })
@@ -292,8 +296,8 @@ function showScanSummary(results) {
 
 // ---------------------------------------------------------------- Seitenleiste: Abschnitte und Menüs
 
-// Abschnitte ein- und ausklappen; Zustand je Abschnitt gemerkt.
-document.querySelectorAll("#sidebar section.side").forEach((sec) => {
+// Abschnitte ein- und ausklappen; Zustand je Abschnitt gemerkt (auch für die Karten der Plugins).
+function wireFold(sec) {
   const key = `fold.${sec.dataset.key}`;
   let stored = null;
   try { stored = localStorage.getItem(key); } catch { /* egal */ }
@@ -305,7 +309,8 @@ document.querySelectorAll("#sidebar section.side").forEach((sec) => {
     btn.setAttribute("aria-expanded", String(!collapsed));
     try { localStorage.setItem(key, collapsed ? "1" : "0"); } catch { /* egal */ }
   });
-});
+}
+document.querySelectorAll("#sidebar section.side").forEach(wireFold);
 
 // Offenes ⋯-Menü schließen, sobald woanders geklickt wird; immer nur eins offen.
 document.addEventListener("click", (ev) => {
@@ -410,16 +415,48 @@ async function reportImport(r, title) {
   await runSearch();
 }
 
+// Zwischenstand beim Laden der Gemeinschaftsdaten (Knopf oder selbsttätig beim Start).
+let communityBusy = false;
+function communityProgress(show) {
+  communityBusy = show;
+  const bar = $("#status-progress");
+  // Erst mit dem ersten Zwischenstand zeigen (beim Start ist meist nichts zu tun).
+  if (!show) {
+    bar.hidden = true;
+    bar.classList.remove("unknown");
+  }
+}
+const mb = (n) => (n / 1048576).toLocaleString(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+listen("community-progress", ({ payload: p }) => {
+  if (!communityBusy) return;
+  const bar = $("#status-progress");
+  bar.hidden = false;
+  const known = p.total != null && p.total > 0;
+  bar.classList.toggle("unknown", !known);
+  bar.querySelector(".bar").style.width = known ? `${Math.min(100, (p.done / p.total) * 100)}%` : "";
+  if (p.phase === "download") {
+    setStatus(known
+      ? t("Gemeinschaftsdaten werden geladen … {done} von {total} MB", { done: mb(p.done), total: mb(p.total) })
+      : t("Gemeinschaftsdaten werden geladen … {done} MB", { done: mb(p.done) }));
+  } else {
+    setStatus(t("Gemeinschaftsdaten werden eingelesen … {done} von {total} Spielen", { done: nf(p.done), total: nf(p.total) }));
+  }
+});
+
 $("#btn-community-update").addEventListener("click", async () => {
   const btn = $("#btn-community-update");
   btn.disabled = true;
+  communityProgress(true);
   try {
     setStatus(t("Gemeinschaftsdaten werden geladen …"));
     const r = await invoke("community_update");
+    communityProgress(false);
     await reportImport(r, t("Gemeinschaftsdaten aktualisiert"));
   } catch (e) {
+    communityProgress(false);
     showError(e);
   } finally {
+    communityProgress(false);
     btn.disabled = false;
   }
 });
@@ -667,7 +704,7 @@ function rowHtml(r, multi) {
       <td title="${esc(tGenres(r.genres))}">${esc(tGenres(r.genres))}</td>
       <td title="${r.variants.length > 1 ? t("{n} Fassungen", { n: r.variants.length }) : ""}">${r.formats.split(", ").map((f) => `<span class="badge">${esc(f)}</span>`).join(" ")}${r.variants.length > 1 ? `<span class="variants">×${r.variants.length}</span>` : ""}</td>
       <td title="${esc(tDetail(r.detail))}">${esc(r.image_name || tDetail(r.detail))}</td>
-      <td class="num">${r.locations}</td>
+      <td class="num">${r.locations}</td>${typeof pluginCells === "function" ? pluginCells(r) : ""}
     </tr>`;
 }
 
@@ -741,17 +778,19 @@ function showSort() {
   });
 }
 
-document.querySelectorAll("#list th[data-sort]").forEach((th) => th.addEventListener("click", () => {
-  if (sortState.column === th.dataset.sort) {
+function sortBy(column, desc) {
+  if (desc === undefined && sortState.column === column) {
     sortState.desc = !sortState.desc;
   } else {
-    sortState.column = th.dataset.sort;
-    sortState.desc = th.dataset.sort === "locations"; // Orte: die häufigsten zuerst
+    sortState.column = column;
+    sortState.desc = desc ?? column === "locations"; // Orte: die häufigsten zuerst
   }
   try { localStorage.setItem("sort", JSON.stringify(sortState)); } catch { /* egal */ }
   showSort();
   runSearch().catch(showError);
-}));
+}
+
+document.querySelectorAll("#list th[data-sort]").forEach((th) => th.addEventListener("click", () => sortBy(th.dataset.sort)));
 showSort();
 
 async function toggleFavorite(sha1) {
@@ -854,6 +893,7 @@ function showMarked() {
       ${$("#view").value.startsWith("list:") ? `<button data-act="list-remove">${t("Aus dieser Liste entfernen")}</button>` : ""}
       ${devices.length ? `<button data-act="copy-device">${t("Auf Gerät kopieren …")}</button>` : ""}
     </div>
+    ${typeof pluginMarkedHtml === "function" ? pluginMarkedHtml() : ""}
     <p class="meta">${t("Cmd- bzw. Strg-Klick markiert einzelne Zeilen, Shift-Klick einen Bereich.")}</p>
     <ul class="marked-list">${rows.map((r) => `<li>${esc(r.title)} <span class="meta">${esc(r.formats)}${r.variants.length > 1 ? ` ×${r.variants.length}` : ""}</span></li>`).join("")}</ul>`;
   pane.querySelector("[data-act=own-all]").addEventListener("click", () =>
@@ -885,6 +925,8 @@ function showMarked() {
     } catch (e) { showError(e); }
   });
   pane.querySelector("[data-act=copy-device]")?.addEventListener("click", () => openCopyDialog(rows).catch(showError));
+  pane.querySelectorAll("button.pgame").forEach((b) =>
+    b.addEventListener("click", () => runGameAction(b.dataset.plugin, b.dataset.action, sha1s)));
   pane.querySelector("[data-act=unmark]").addEventListener("click", () => {
     marked.clear();
     document.querySelectorAll("#list tr.selected").forEach((r) => r.classList.remove("selected"));
@@ -1035,6 +1077,7 @@ async function showDetails(sha1) {
     ${launchHtml(r)}
     <section class="mine" id="mine"></section>
     ${webLinks(r, m, d.locations)}
+    ${typeof pluginDetailsHtml === "function" ? pluginDetailsHtml() : ""}
     <dl>${info.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
     ${r.ungrouped ? `<div class="meta-actions"><span class="meta">${t("Aus der Gruppe gelöst.")}</span>
       <button class="link" data-act="regroup">${t("Wieder zusammenfassen")}</button></div>` : ""}
@@ -1067,6 +1110,7 @@ async function showDetails(sha1) {
         ? `<p class="credit">${t("Bilder teilweise: ScreenScraper.fr – sie werden nicht geteilt.")}</p>` : ""}`;
 
   wireLaunch(pane, r);
+  if (typeof wirePluginDetails === "function") wirePluginDetails(pane, [sha1, ...group.filter((x) => x !== sha1)]);
   renderMine(pane.querySelector("#mine"), [sha1, ...group.filter((x) => x !== sha1)]).catch(showError);
   pane.querySelectorAll(".web-links button[data-url]").forEach((btn) =>
     btn.addEventListener("click", () => invoke("plugin:opener|open_url", { url: btn.dataset.url }).catch(showError)));
@@ -1781,6 +1825,15 @@ async function loadScraperSettings() {
     ? t("Angemeldet als {user}", { user: s.user })
     : !devOk ? t("Entwickler-Kennung fehlt – siehe Einstellungen.") : t("Kein Zugang eingerichtet (freiwillig).");
   $("#btn-scrape-list").disabled = !ready || scraping || scanning;
+  // Ohne Zugang (ScreenScraper ist freiwillig) nur der Hinweis; eingeklappt, solange man es nicht selbst aufgeklappt hat.
+  $("#ss-buttons").hidden = !ready;
+  let folded = null;
+  try { folded = localStorage.getItem("fold.scrape"); } catch { /* egal */ }
+  if (folded === null) {
+    const sec = $("#ss-card");
+    sec.classList.toggle("collapsed", !ready);
+    sec.querySelector("button.fold").setAttribute("aria-expanded", String(!!ready));
+  }
   $("#btn-community-submit").hidden = !s.submit_url;
   $("#community-web").hidden = !communityWebUrl();
   $("#btn-scrape-all").disabled = !ready || scraping || scanning;
@@ -2112,67 +2165,115 @@ function storedDeviceId() {
 async function loadDevices() {
   devices = await invoke("list_devices");
   const ul = $("#devices");
-  $("#devices-count").textContent = devices.length ? nf(devices.length) : "";
   ul.innerHTML = devices.length ? devices.map((d) => `
     <li data-id="${d.id}" class="row">
       <div class="row-main" title="${esc(t("Startordner: {dir}", { dir: d.upload_dir }))}">
-        <div class="label">${esc(d.name)}<span class="status" data-status>${t("prüfe …")}</span></div>
-        <div class="meta">${esc(d.host)} · ${esc(d.product)}<span data-fw></span><span class="hint-mark" data-hints hidden>⚠</span></div>
+        <div class="label dev-label"><button class="dev-dot" data-status title="${t("prüfe …")}" aria-label="${t("Status neu prüfen")}"></button><span class="dev-name">${esc(d.name)}</span><button class="hint-mark" data-hints hidden aria-label="${t("Hinweise zum Gerät")}">⚠</button><span class="target-mark" data-target hidden title="${t("Startziel: „Starten“ startet Spiele hier")}">▶</span></div>
+        <div class="meta">${esc(d.host)} · ${esc(d.product)}<span data-fw></span></div>
       </div>
       <button data-act="wake" class="small icon" hidden title="${t("Einschalten")}" aria-label="${t("Einschalten")}">⏻</button>
       <button data-act="stop" class="small icon" hidden title="${t("Spiel beenden (Reset)")}" aria-label="${t("Spiel beenden (Reset)")}">■</button>
-      ${isTr(d) ? "" : `<button data-act="relocate" class="small" hidden title="${t("Das Gerät im Netz suchen – etwa wenn der Router ihm eine neue IP-Adresse gegeben hat")}">${t("Neu suchen")}</button>`}
-      ${isTr(d) ? "" : `<button data-act="saves" data-quick class="small icon" hidden title="${t("Spielstände zurückholen: Disketten, die ein Spiel im Startordner verändert hat, auf den Rechner holen")}" aria-label="${t("Spielstände zurückholen")}">⤓</button>`}
-      <button data-act="off" class="small icon" hidden title="${t("Ausschalten")}" aria-label="${t("Ausschalten")}">⏻</button>
+      ${isTr(d) ? "" : `<button data-act="relocate" data-quick class="small" hidden title="${t("Das Gerät im Netz suchen – etwa wenn der Router ihm eine neue IP-Adresse gegeben hat")}">${t("Neu suchen")}</button>`}
       <details class="row-menu">
         <summary title="${t("Weitere Aktionen")}" aria-label="${t("Weitere Aktionen")}">⋯</summary>
         <div class="menu">
           <div class="meta menu-info">${esc(t("Startordner: {dir}", { dir: d.upload_dir }))}</div>
+          ${isTr(d) ? "" : `<button data-act="saves" class="strong" title="${t("Disketten, die ein Spiel im Startordner verändert hat (Spielstände), auf den Rechner holen")}">${t("Spielstände holen …")}</button>`}
+          <button data-act="target" title="${t("„Starten“ in den Details startet Spiele auf diesem Gerät")}">${t("Als Startziel verwenden")}</button>
+          <button data-act="off" hidden>${t("Ausschalten")}</button>
+          ${isTr(d) ? "" : `<button data-act="relocate" title="${t("Das Gerät im Netz suchen – etwa wenn der Router ihm eine neue IP-Adresse gegeben hat")}">${t("Neu suchen")}</button>`}
           <button data-act="folder">${t("Ordner als Quelle")}</button>
           <button data-act="edit">${t("Bearbeiten")}</button>
-          ${isTr(d) ? "" : `<button data-act="saves" title="${t("Disketten, die sich im Startordner seit dem Hinkopieren geändert haben (Spielstände), auf den Rechner holen")}">${t("Spielstände zurückholen …")}</button>`}
           <button data-act="clean" title="${t("Dateien löschen, die Breadbin zum Starten in den Startordner kopiert hat")}">${t("Startordner leeren")}</button>
           <button data-act="remove" class="danger">${t("Entfernen")}</button>
         </div>
       </details>
     </li>`).join("")
     : `<li class="empty">${t("Noch kein Gerät. Mit „+ Gerät“ einen Ultimate, BMC64, BMX oder TeensyROM im Netzwerk hinzufügen, um Spiele dort zu starten.")}</li>`;
+  updateDevicesCount();
+  markLaunchTarget();
+  if (typeof injectDevicePluginActions === "function") injectDevicePluginActions();
   devices.forEach((d) => refreshDeviceStatus(d.id));
+  lastDeviceRefresh = Date.now();
 }
 
 const deviceStatus = {};
+let lastDeviceRefresh = 0;
+
+// Zähler am Abschnitt: „2/6 an“; solange noch geprüft wird, nur die Anzahl.
+function updateDevicesCount() {
+  const el = $("#devices-count");
+  if (!devices.length) { el.textContent = ""; el.title = ""; return; }
+  const known = devices.filter((d) => deviceStatus[d.id]);
+  const on = known.filter((d) => deviceStatus[d.id].online).length;
+  el.textContent = known.length === devices.length ? t("{on}/{n} an", { on: nf(on), n: nf(devices.length) }) : nf(devices.length);
+  el.title = t("{n} Geräte, davon {on} eingeschaltet", { n: nf(devices.length), on: nf(on) });
+}
+
+// Startziel (gemerkt beim Starten oder über „Als Startziel verwenden“) in der Gerätezeile zeigen.
+function markLaunchTarget() {
+  let v = null;
+  try { v = localStorage.getItem("launchDevice"); } catch { /* egal */ }
+  // Ohne gemerktes Ziel nimmt die Auswahl in den Details das erste Gerät.
+  const id = v === null ? devices[0]?.id : Number(v) || null;
+  document.querySelectorAll("#devices li.row").forEach((li) => {
+    const on = Number(li.dataset.id) === id;
+    li.classList.toggle("target", on);
+    li.querySelector("[data-target]").hidden = !on;
+  });
+}
+
+function setLaunchTarget(value) {
+  try { localStorage.setItem("launchDevice", String(value)); } catch { /* egal */ }
+  markLaunchTarget();
+  const sel = document.querySelector("#details #launch-device");
+  if (sel && [...sel.options].some((o) => o.value === String(value))) {
+    sel.value = String(value);
+    sel.dispatchEvent(new Event("change"));
+  }
+}
 
 // Status nachladen, ohne die Liste neu aufzubauen (Knöpfe passend ein-/ausblenden).
 async function refreshDeviceStatus(id) {
   const li = $(`#devices li[data-id="${id}"]`);
   if (!li) return null;
   const el = li.querySelector("[data-status]");
-  el.className = "status";
-  el.textContent = t("prüfe …");
+  el.className = "dev-dot";
+  el.title = t("prüfe …");
   try {
     const st = await invoke("device_status", { id });
     deviceStatus[id] = st;
-    el.className = `status ${st.online ? "on" : "off"}`;
-    el.textContent = st.online ? t("an") : t("aus");
-    // Nicht erreichbar: vielleicht hat der Router eine neue Adresse vergeben – „Im Netz suchen“ findet es wieder.
-    el.title = st.online ? "" : t("Nicht erreichbar. Neue IP-Adresse? „Neu suchen“ findet das Gerät wieder und übernimmt die Adresse.");
+    el.className = `dev-dot ${st.online ? "on" : "off"}`;
+    // Nicht erreichbar: vielleicht hat der Router eine neue Adresse vergeben – „Neu suchen“ findet es wieder.
+    el.title = (st.online ? t("an") : `${t("aus")} – ${t("Nicht erreichbar. Neue IP-Adresse? „Neu suchen“ findet das Gerät wieder und übernimmt die Adresse.")}`)
+      + "\n" + t("Klicken: Status neu prüfen");
+    // In der Zeile nur der wichtigste Knopf: an = Spiel beenden, aus = Einschalten (sonst Neu suchen).
     li.querySelector("[data-act=wake]").hidden = st.online || !st.can_wake;
     li.querySelector("[data-act=off]").hidden = !st.online || !st.can_power_off;
     li.querySelector("[data-act=stop]").hidden = !st.online;
-    const relocate = li.querySelector("[data-act=relocate]");
-    if (relocate) relocate.hidden = st.online;
-    const quickSaves = li.querySelector("[data-act=saves][data-quick]");
-    if (quickSaves) quickSaves.hidden = !st.online;
+    const relocate = li.querySelector("[data-act=relocate][data-quick]");
+    if (relocate) relocate.hidden = st.online || st.can_wake;
     li.querySelector("[data-fw]").textContent = st.firmware ? ` · ${t("Firmware {v}", { v: st.firmware })}` : "";
     const hints = li.querySelector("[data-hints]");
     hints.hidden = !st.hints?.length;
-    hints.title = (st.hints ?? []).join("\n\n");
+    hints.title = [...(st.hints ?? []), t("Klicken: Hinweis anzeigen")].join("\n\n");
     return st;
   } catch {
-    el.textContent = t("unbekannt");
+    el.title = t("unbekannt");
     return null;
+  } finally {
+    updateDevicesCount();
   }
 }
+
+// Gerätestatus auffrischen, wenn das Fenster wieder nach vorn kommt (höchstens alle 30 s).
+function refreshAllDevices(force) {
+  if (!force && Date.now() - lastDeviceRefresh < 30000) return;
+  lastDeviceRefresh = Date.now();
+  devices.forEach((d) => refreshDeviceStatus(d.id));
+}
+window.addEventListener("focus", () => refreshAllDevices(false));
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshAllDevices(false); });
 
 async function wakeDevice(dev) {
   setStatus(t("Schalte {name} ein …", { name: dev.name }));
@@ -2289,6 +2390,21 @@ $("#dev-save").addEventListener("click", async () => {
 let folderDevice = null;
 
 $("#devices").addEventListener("click", async (ev) => {
+  const mark = ev.target.closest("button[data-hints]");
+  if (mark) {
+    const dev = devices.find((d) => d.id === Number(mark.closest("li").dataset.id));
+    const hints = deviceStatus[dev?.id]?.hints ?? [];
+    if (hints.length) {
+      invoke("plugin:dialog|message", { message: hints.join("\n\n"), title: t("Hinweise zu {name}", { name: dev.name }), kind: "warning" })
+        .catch(showError);
+    }
+    return;
+  }
+  const dot = ev.target.closest("button[data-status]");
+  if (dot) {
+    refreshDeviceStatus(Number(dot.closest("li").dataset.id));
+    return;
+  }
   const btn = ev.target.closest("button[data-act]");
   if (!btn) return;
   const dev = devices.find((d) => d.id === Number(btn.closest("li").dataset.id));
@@ -2335,6 +2451,9 @@ $("#devices").addEventListener("click", async (ev) => {
         { name: dev.name, n: deleted, kept: kept ? t(", {n} Dateien behalten (fremde oder mit Spielstand)", { n: kept }) : "" }));
     } else if (btn.dataset.act === "saves") {
       await fetchSaves(dev);
+    } else if (btn.dataset.act === "target") {
+      setLaunchTarget(dev.id);
+      setStatus(t("Startziel: {name}", { name: dev.name }));
     } else if (btn.dataset.act === "edit") {
       openDeviceDialog(dev);
     } else if (btn.dataset.act === "folder") {
@@ -2505,7 +2624,7 @@ function launchHtml(r) {
       `<option value="emu:${i}" ${sel === `emu:${i}` ? "selected" : ""}>${esc(emuLabel(e, i))}</option>`).join("")}</select>
     ${tap && !emu && !devices.some((d) => isBmc(d) || isBmx(d)) ? "" : `<button class="primary" id="btn-launch">${t("Starten")}</button>`}
     ${disk ? `<button id="btn-insert" title="${t("In Laufwerk A einlegen, ohne Neustart – für den Diskwechsel im laufenden Spiel")}">${t("Einlegen")}</button>` : ""}
-    ${disk ? `<button class="dev-only" id="btn-saves" title="${t("Hat das Spiel auf seine Diskette im Startordner gespeichert, diese Diskette mit Spielstand auf den Rechner holen")}">${t("Spielstand holen …")}</button>` : ""}
+    ${disk ? `<button class="dev-only" id="btn-saves" title="${t("Hat das Spiel auf seine Diskette im Startordner gespeichert, diese Diskette mit Spielstand auf den Rechner holen")}">${t("Spielstände holen …")}</button>` : ""}
     ${shot}
     <span class="meta hint ult-only">${tap ? t("Bandabbilder (TAP) starten nur BMC64 und BMX; auf dem Ultimate geht das noch nicht.")
       : disk ? t("Starten beendet, was gerade auf dem C64 läuft, und startet dieses Spiel; Einlegen wechselt nur die Diskette in Laufwerk A.")
@@ -2695,6 +2814,7 @@ async function launchEmu(sha1, title, btn, index = 0) {
 async function launchOn(pane, sha1, title, insertOnly, btn) {
   const target = pane.querySelector("#launch-device").value;
   try { localStorage.setItem("launchDevice", target); } catch { /* egal */ }
+  markLaunchTarget();
   if (isEmuTarget(target)) {
     if (insertOnly && isViceTarget(target)) {
       btn.disabled = true;
@@ -2923,7 +3043,7 @@ async function fetchSaves(dev, sha1s = null) {
       + "\n\n" + t("Alle Spielstände eines Geräts: Knopf ⤓ in der Gerätezeile.")
     : t("Keine geänderten Disketten im Startordner (oder schon geholt).");
   setStatus(files.length ? t("{n} Spielstände geholt.", { n: files.length }) : t("Keine neuen Spielstände."));
-  await invoke("plugin:dialog|message", { message: msg, title: t("Spielstände zurückholen"), kind: "info" });
+  await invoke("plugin:dialog|message", { message: msg, title: t("Spielstände holen"), kind: "info" });
 }
 
 // ---------------------------------------------------------------- Eigene Listen und Notizen
@@ -3019,6 +3139,7 @@ async function openListsDialog() {
       <div class="list-row" data-id="${l.id}">
         <input value="${esc(l.name)}" data-name aria-label="${t("Name")}">
         <span class="meta">${t("{n} Fassungen", { n: nf(l.count) })}</span>
+        ${typeof contextActionButtons === "function" ? contextActionButtons("list", "small") : ""}
         <button type="button" class="small danger" data-del>${t("Löschen")}</button>
       </div>`).join("") : `<p class="meta">${t("Noch keine Listen.")}</p>`;
     body.querySelectorAll(".list-row").forEach((row) => {
@@ -3082,15 +3203,25 @@ async function backgroundChecks() {
   } catch (e) {
     console.warn("Versionsprüfung:", e);
   }
+  const btnCommunity = $("#btn-community-update");
   try {
+    btnCommunity.disabled = true;
+    communityProgress(true);
     const r = await invoke("community_auto_update");
+    communityProgress(false);
     if (r && r.imported) {
       setStatus(t("Gemeinschaftsdaten selbst aktualisiert: {n} übernommen.", { n: nf(r.imported) }));
       await loadStats();
       await runSearch();
+    } else if (r) {
+      setStatus(t("Gemeinschaftsdaten selbst aktualisiert: nichts Neues."));
     }
   } catch (e) {
+    communityProgress(false);
+    setStatus(t("Gemeinschaftsdaten nicht aktualisiert: {e}", { e: String(e) }));
     console.warn("Gemeinschaftsdaten:", e);
+  } finally {
+    btnCommunity.disabled = false;
   }
   try {
     await checkSubmissionDecisions();

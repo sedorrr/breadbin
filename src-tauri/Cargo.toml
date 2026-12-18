@@ -1,6 +1,6 @@
 [package]
 name = "breadbin"
-version = "0.9.8"
+version = "0.9.9"
 edition = "2024"
 license = "GPL-3.0-or-later"
 description = "Verwaltet C64-Spiele aus lokalen Ordnern, Netzlaufwerken und Ultimate-Geräten"
@@ -10,6 +10,7 @@ homepage = "https://8bitcavern.de"
 anyhow = "1.0.104"
 base64 = "0.23.1"
 breadbin-core = { path = "../core" }
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
 keyring = "4.2.0"
 rusqlite = "0.41"
 serde = { version = "1.0.229", features = ["derive"] }

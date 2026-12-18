@@ -1,0 +1,32 @@
+{
+  "protocol": 1,
+  "id": "merkzettel",
+  "version": "0.1.0",
+  "name": {"de": "Merkzettel (Beispiel)", "en": "Pin list (example)"},
+  "description": {
+    "de": "Beispiel für Erweiterungen der Oberfläche: merkt Spiele per Knopf oder Rechtsklick vor, zeigt sie in einer eigenen Spalte, einem Abschnitt der Detailansicht und einer Karte in der Seitenleiste.",
+    "en": "Example of interface extensions: pins games by button or right-click and shows them in a column of its own, a section of the detail view and a card in the sidebar."
+  },
+  "author": "Breadbin",
+  "license": "GPL-3.0-or-later",
+  "help": {"de": "LIESMICH.md", "en": "README.md"},
+  "run": {"windows": "breadbin-merkzettel.exe", "macos": "breadbin-merkzettel", "linux": "breadbin-merkzettel"},
+  "permissions": ["ui.extend"],
+  "actions": [
+    {"id": "pin", "context": "selection", "label": {"de": "📌 Merken", "en": "📌 Pin"}},
+    {"id": "unpin", "context": "selection", "label": {"de": "Nicht mehr merken", "en": "Unpin"}},
+    {"id": "clear", "context": "global", "label": {"de": "Merkzettel leeren", "en": "Clear pin list"}},
+    {"id": "info", "context": "internal", "label": {"de": "Merkzettel", "en": "Pin list"}}
+  ],
+  "ui": {
+    "columns": [
+      {"id": "pin", "label": "📌", "title": {"de": "Auf dem Merkzettel seit", "en": "Pinned since"}}
+    ],
+    "sections": [
+      {"id": "info", "label": {"de": "Merkzettel", "en": "Pin list"}, "action": "info"}
+    ],
+    "cards": [
+      {"id": "stand", "label": {"de": "Merkzettel", "en": "Pin list"}, "actions": ["clear"]}
+    ]
+  }
+}

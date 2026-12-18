@@ -13,6 +13,7 @@
   <a href="#h-mine">Listen und Notizen</a>
   <a href="#h-share">Teilen</a>
   <a href="#h-propose">Vorschläge</a>
+  <a href="#h-plugins">Erweiterungen</a>
   <a href="#h-keys">Tastatur und Maus</a>
   <a href="#h-trouble">Wenn etwas nicht geht</a>
   <a href="#h-data">Deine Daten</a>
@@ -114,18 +115,22 @@ sich anklicken. <b>„Im Netz suchen“</b> öffnet die Suche bei CSDb, GameBase
     <b>⋯ → „Startordner leeren“</b> löscht nur Dateien, die Breadbin dort abgelegt hat – Disketten mit Spielstand
     bleiben liegen.</li>
   <li><b>Spielstände</b>: Speichert ein Spiel auf eine hinkopierte Diskette, ändert sich die Datei im Startordner.
-    <b>„Spielstand holen …“</b> in den Details eines Diskettenspiels (neben „Starten“) holt die Spielstände dieses
-    Spiels, der Knopf <b>⤓</b> in der Gerätezeile (oder <b>⋯ → „Spielstände zurückholen …“</b>) alle geänderten Disketten – in einen Ordner deiner Wahl, als
+    <b>„Spielstände holen …“</b> in den Details eines Diskettenspiels (neben „Starten“) holt die Spielstände dieses
+    Spiels, <b>⋯ → „Spielstände holen …“</b> in der Gerätezeile alle geänderten Disketten – in einen Ordner deiner Wahl, als
     „Titel (Spielstand 1a2b3c4d).d64“. Ist der Ordner eine Quelle, erscheinen sie nach dem Scan als eigene Fassung.
     Lag die Diskette schon vorher auf dem Gerät (kein Hinkopieren), speichert das Spiel direkt in diese Datei.</li>
   <li><b>Auf das Gerät kopieren</b>: Mehrere Zeilen markieren (Cmd- bzw. Strg-Klick, Shift-Klick), dann
     „Auf Gerät kopieren …“. Die Spiele landen mit ihrem Namen in einem Ordner auf dem Stick – praktisch für
     Favoriten oder eine eigene Liste, die man ohne Rechner im Menü des Ultimate findet. Was schon auf dem Gerät
     liegt, wird nicht noch einmal kopiert.</li>
-  <li>Neben dem Gerät stehen <b>Firmware</b> und, wenn nötig, ein <b>⚠</b> mit Hinweisen, was damit nicht geht
+  <li>Der <b>Punkt vor dem Namen</b> zeigt, ob das Gerät an (grün) oder aus (rot) ist; ein Klick darauf prüft neu. Breadbin
+    prüft auch selbst wieder, wenn du ins Fenster zurückkehrst. <b>▶</b> markiert das <b>Startziel</b>, auf dem „Starten“ in den
+    Details Spiele startet; ändern lässt es sich dort oder mit <b>⋯ → „Als Startziel verwenden“</b>.</li>
+  <li>Neben dem Gerät stehen <b>Firmware</b> und, wenn nötig, ein <b>⚠</b> mit Hinweisen (Klick zeigt sie), was damit nicht geht
     (etwa zu alte Firmware oder JiffyDOS als KERNAL – damit laden keine Bänder).</li>
-  <li><b>⏻</b> schaltet ein bzw. aus. Einschalten klappt per Wake-on-WiFi, wenn am Gerät „Wake On Wi-Fi“
-    an ist; ein ausgeschaltetes Gerät wird vor einem Start automatisch geweckt.</li>
+  <li><b>⏻</b> erscheint bei einem ausgeschalteten Gerät und schaltet es ein. Einschalten klappt per Wake-on-WiFi, wenn am
+    Gerät „Wake On Wi-Fi“ an ist; ein ausgeschaltetes Gerät wird vor einem Start automatisch geweckt. Ausschalten steht im
+    Menü <b>⋯</b>.</li>
   <li><b>■</b> (Spiel beenden) setzt den C64 auf dem Gerät zurück, ohne etwas Neues zu starten. Auf Ultimate und BMX
     endet dabei auch ein laufendes Modul (bei BMC64 ab 5.5.4, sonst bleibt es stecken); TeensyROM kehrt in sein Menü zurück.</li>
   <li>Hat das Gerät ein Netzwerk-Passwort, gehört es in „Bearbeiten“; es liegt im Schlüsselbund.</li>
@@ -325,6 +330,35 @@ sich anklicken. <b>„Im Netz suchen“</b> öffnet die Suche bei CSDb, GameBase
   Spieler und Genres wählst du aus den Listen von ScreenScraper; jedes Genre geht als eigener Vorschlag. Der Dialog zeigt
   den Stand dort, gesendet wird erst nach Rückfrage. Spiele, die ScreenScraper nicht kennt, nimmt es von selbst auf,
   wenn mehrere Mitglieder sie abfragen.</p>
+
+<h3 id="h-plugins">Erweiterungen (Plugins)</h3>
+<p>Plugins ergänzen Breadbin um weitere Funktionen, etwa einen Abgleich mit Geräten oder eine Fernbedienung. Jedes
+  Plugin ist ein eigenes Programm. Du findest sie im Abschnitt <b>„Erweiterungen“</b> der Seitenleiste.</p>
+<ul>
+  <li><b>Einschalten:</b> Jedes Plugin ist anfangs aus. Beim Einschalten zeigt Breadbin, was es darf (z. B. „auf
+    Geräten lesen“, „Pläne für Geräte“). Schalte nur Plugins ein, denen du vertraust. <b>Ausschalten</b> blendet alles
+    wieder aus, gespeicherte Daten des Plugins bleiben.</li>
+  <li><b>Anleitung …</b> öffnet ein eigenes Fenster mit Beschreibung, Rechten, allem, was das Plugin anbietet, und
+    seiner Anleitung. <b>Einstellungen …</b> öffnet das Formular des Plugins.</li>
+  <li><b>Wo Plugins erscheinen:</b> als Knöpfe beim Plugin, als Knöpfe bei Spielen (Details, markierte Spiele,
+    Rechtsklick in der Liste), im ⋯-Menü der Geräte, an den Listen im Dialog „Listen verwalten …“, als eigene Spalte in der Liste (Klick auf den Kopf sortiert), als Abschnitt in den Details,
+    als Karte in der Seitenleiste (über „Erweiterungen“) oder als eigenes Fenster. Gestaltungs-Plugins ändern Farben und Knöpfe.</li>
+  <li><b>Vorschau:</b> Plugins ändern keine Dateien selbst. Sie schlagen Änderungen vor, Breadbin zeigt sie als
+    Vorschau mit Häkchen; erst <b>„Ausführen“</b> überträgt. Löschungen sind nie vorangehakt.</li>
+  <li><b>Verlauf …</b> listet, was Plugins ausgeführt haben. Überschriebene und gelöschte Dateien hat Breadbin vorher
+    gesichert; <b>„Zurückholen …“</b> schreibt sie zurück und entfernt neu angelegte Dateien.</li>
+  <li><b>Automatik …</b> lässt geeignete Aktionen beim Programmstart oder zu festen Zeiten laufen, auf Wunsch mit
+    Wecken des Geräts vorher und Ausschalten danach. Ohne Vorschau: übertragen wird nur Neues und Geändertes, gelöscht
+    wird nie. Es läuft nur, solange Breadbin offen ist; ein verpasster Termin verfällt.</li>
+  <li><b>Plugins von Breadbin:</b> <b>Abgleich</b> (Ordner oder Liste mit einem Ordner auf Geräten abgleichen,
+    Spielstände bleiben), <b>Spielstände sichern</b> (Spielstände von allen Geräten auf den Rechner holen),
+    <b>Fernbedienung</b> (Bild, Joystick, Tasten und Knöpfe für Geräte und VICE in einem Fenster),
+    <b>Merkzettel</b> (Spiele für später vormerken) und <b>C64-Farben</b> (Breadbin in den Farben von C64, C128,
+    SX-64 oder eigenen Farben). Welche davon in deiner Fassung dabei sind, zeigt das Kennzeichen „mitgeliefert“.</li>
+  <li><b>Weitere Plugins</b> gehören als Ordner in den Plugin-Ordner, dessen Pfad unten im Abschnitt steht. Breadbin
+    lädt nichts aus dem Netz. Ein Plugin, das sich nicht lesen lässt, erscheint als „Defekt“ mit Begründung.
+    Wie man selbst Plugins schreibt, steht im Breadbin-Repository auf GitHub unter <code>docs/plugins.de.md</code>.</li>
+</ul>
 
 <h3 id="h-keys">Tastatur und Maus</h3>
 <table class="help-keys">

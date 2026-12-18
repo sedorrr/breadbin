@@ -10,6 +10,8 @@ use crate::launch::Rest;
 use crate::tr;
 use anyhow::{Result, bail};
 use std::net::{IpAddr, UdpSocket};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const WIDTH: usize = 384;
@@ -173,6 +175,128 @@ fn receive(sock: &UdpSocket, timeout: Duration) -> Result<Frame> {
         "Kein vollständiges Bild vom Gerät empfangen. Der Ultimate schickt den Videostrom nur über Ethernet – ist er per Netzwerkkabel verbunden? Sonst blockiert womöglich eine Firewall eingehende UDP-Pakete.",
         "No complete picture received from the device. The Ultimate sends the video stream over Ethernet only – is it connected with a network cable? Otherwise a firewall may be blocking incoming UDP packets."
     ))
+}
+
+/// Laufender Videostrom eines Ultimate für eine Fernbedienung: Der Strom bleibt an, solange Bilder
+/// abgefragt werden, und geht nach [`LIVE_IDLE`] ohne Abfrage von selbst aus. So kostet ein Bild nur
+/// das Warten auf das nächste vollständige Bild statt Start und Stopp des Stroms.
+pub struct Live {
+    latest: Mutex<Option<(Frame, Instant)>>,
+    last_use: Mutex<Instant>,
+    error: Mutex<Option<String>>,
+    running: AtomicBool,
+}
+
+/// Ohne Abfrage so lange weiterstreamen.
+pub const LIVE_IDLE: Duration = Duration::from_secs(8);
+
+static LIVE: Mutex<Vec<(String, Arc<Live>)>> = Mutex::new(Vec::new());
+
+/// Neuestes Bild vom Gerät `host`; startet den Strom bei Bedarf. Wartet höchstens `timeout` auf ein
+/// Bild, das jünger als `max_age` ist.
+pub fn live_frame(
+    host: &str,
+    password: &str,
+    timeout: Duration,
+    max_age: Duration,
+) -> Result<Frame> {
+    let live = {
+        let mut all = LIVE.lock().unwrap();
+        all.retain(|(_, l)| l.running.load(Ordering::Relaxed));
+        match all.iter().find(|(h, _)| h == host.trim()) {
+            Some((_, l)) => l.clone(),
+            None => {
+                let l = Arc::new(Live {
+                    latest: Mutex::new(None),
+                    last_use: Mutex::new(Instant::now()),
+                    error: Mutex::new(None),
+                    running: AtomicBool::new(true),
+                });
+                all.push((host.trim().to_string(), l.clone()));
+                let (h, p, l2) = (host.trim().to_string(), password.to_string(), l.clone());
+                std::thread::spawn(move || live_loop(&h, &p, &l2));
+                l
+            }
+        }
+    };
+    *live.last_use.lock().unwrap() = Instant::now();
+    let start = Instant::now();
+    loop {
+        if let Some((f, at)) = live.latest.lock().unwrap().as_ref()
+            && at.elapsed() <= max_age
+        {
+            return Ok(f.clone());
+        }
+        if let Some(e) = live.error.lock().unwrap().clone() {
+            bail!(e);
+        }
+        if start.elapsed() > timeout {
+            bail!(tr!(
+                "Kein vollständiges Bild vom Gerät empfangen. Der Ultimate schickt den Videostrom nur über Ethernet – ist er per Netzwerkkabel verbunden? Sonst blockiert womöglich eine Firewall eingehende UDP-Pakete.",
+                "No complete picture received from the device. The Ultimate sends the video stream over Ethernet only – is it connected with a network cable? Otherwise a firewall may be blocking incoming UDP packets."
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(30));
+    }
+}
+
+/// Strom des Geräts `host` sofort beenden (z. B. beim Schließen der Fernbedienung).
+pub fn live_stop(host: &str) {
+    let all = LIVE.lock().unwrap();
+    for (h, l) in all.iter() {
+        if h == host.trim() {
+            *l.last_use.lock().unwrap() = Instant::now() - LIVE_IDLE * 2;
+        }
+    }
+}
+
+fn live_loop(host: &str, password: &str, live: &Live) {
+    let r = (|| -> Result<()> {
+        let rest = Rest::new(host, password);
+        let sock = UdpSocket::bind("0.0.0.0:0")?;
+        let probe = UdpSocket::bind("0.0.0.0:0")?;
+        probe.connect((host, 64))?;
+        let IpAddr::V4(ip) = probe.local_addr()?.ip() else {
+            bail!("keine IPv4-Adresse")
+        };
+        let target = format!("{ip}:{}", sock.local_addr()?.port());
+        let _ = rest.video_stop();
+        start_stream(&rest, &target)?;
+        sock.set_read_timeout(Some(Duration::from_millis(250)))?;
+        let mut buf = [0u8; 2048];
+        let mut collector = Collector::default();
+        let mut last_frame = Instant::now();
+        while live.last_use.lock().unwrap().elapsed() < LIVE_IDLE {
+            match sock.recv(&mut buf) {
+                Ok(n) => {
+                    if let Some(f) = collector.push(&buf[..n]) {
+                        *live.latest.lock().unwrap() = Some((f, Instant::now()));
+                        last_frame = Instant::now();
+                    }
+                }
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                    ) => {}
+                Err(e) => {
+                    let _ = rest.video_stop();
+                    return Err(e.into());
+                }
+            }
+            // Strom abgerissen (z. B. von anderer Stelle umgeleitet): neu starten.
+            if last_frame.elapsed() > Duration::from_secs(3) {
+                let _ = start_stream(&rest, &target);
+                last_frame = Instant::now();
+            }
+        }
+        let _ = rest.video_stop();
+        Ok(())
+    })();
+    if let Err(e) = r {
+        *live.error.lock().unwrap() = Some(format!("{e:#}"));
+    }
+    live.running.store(false, Ordering::Relaxed);
 }
 
 /// Wandelt das Bild in ein PNG; `crop` schneidet den Rahmen ab (320 × 200, nur der Bildschirm).

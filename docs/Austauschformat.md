@@ -50,6 +50,7 @@ GitHub Repositorys herunter); Breadbin findet `breadbin-share.json` auch eine Eb
 | `kind` | nein | Art (seit 0.9.5): `demo`, `intro`, `music`, `diskmag`, `tool`, `graphics`; fehlt bei Spielen (`game` gilt als fehlend). Ältere Fassungen überlesen das Feld und zeigen den Eintrag als Spiel. Cracktros werden nicht aufgenommen |
 | `group`, `party` | nein | bei anderen Arten als Spielen: Gruppe bzw. Party (Text); Mitwirkende stehen in `developer`, z. B. `Code: …, Grafik: …, Musik: …` |
 | `place` | nein | Platzierung auf der Party, ganze Zahl 1–999 |
+| `platform` | nein | Plattform (vorbereitet seit 0.9.9); fehlt beim C64. Andere Werte (geplant u. a. Amiga, C16/Plus/4, VC20) nimmt erst eine Fassung an, die sie kennt; sie kommen in eigene Dateien `breadbin-db-<plattform>.zip`, nie in `breadbin-db.zip` |
 
 `genres` und `players` gelten nur für Spiele.
 | `history` | nein | Herkunft, älteste zuerst: `[{"date": "JJJJ-MM-TT", "by": "Name", "action": "added"/"changed", "contribution": 25, "edited_by": ["Breadbin"]}]` (`edited_by` nur, wenn der Eintrag auf der Prüfseite bearbeitet wurde). Trägt nur der Breadbin-Server beim Übernehmen ein (Name = selbst gewählter Name des Einsenders, ohne Angabe „anonym“); mitgeschickte Werte werden verworfen. Die App schickt das Feld nie mit, es zählt nicht zum Fingerabdruck |
@@ -77,7 +78,7 @@ Pflicht, steigt `version` – Breadbin lehnt dann Dateien mit höherer Version m
 lesen.
 
 Festgeschrieben für 1.0 (Stand 2026-11-26): Die oben genannten Felder und ihre Bedeutung bleiben in Version 1 gleich.
-Bisher dazugekommen sind `texts` (0.8.0), `more_images` (0.9.4) sowie `kind`, `group`, `party`, `place` (0.9.5). Eine neue Bildart kommt nicht in `images`, sondern
+Bisher dazugekommen sind `texts` (0.8.0), `more_images` (0.9.4), `kind`, `group`, `party`, `place` (0.9.5) und `platform` (0.9.9, vorbereitet). Eine neue Bildart kommt nicht in `images`, sondern
 in ein eigenes Feld wie `more_images`, weil ältere Fassungen ein Spiel mit unbekannter Bildart in `images` ablehnen.
 Wie die App ihre eigene Datenbank versioniert, steht in `Datenbank.md`.
 
@@ -109,7 +110,9 @@ only by the Breadbin server when importing a contribution – values sent along 
 it is not part of the fingerprint), `kind` (since 0.9.5: `demo`, `intro`, `music`, `diskmag`, `tool`, `graphics`;
 absent for games, `game` counts as absent; older versions ignore it and show the entry as a game; cracktros are not
 included), `group` and `party` (text, for kinds other than games; credits go into `developer`, e.g. `Code: …,
-graphics: …, music: …`), `place` (party placing, whole number 1–999). `genres` and `players` only apply to games.
+graphics: …, music: …`), `place` (party placing, whole number 1–999), `platform` (prepared since 0.9.9; absent for the C64 – other values,
+planned among others Amiga, C16/Plus/4, VIC-20, are only accepted by a version that knows them and go into separate
+files `breadbin-db-<platform>.zip`, never into `breadbin-db.zip`). `genres` and `players` only apply to games.
 
 **Limits and rules:** entry ≤ 256 KB, picture ≤ 8 MB, exchange file ≤ 512 MB, ≤ 200,000 entries. Pictures PNG, JPEG,
 GIF or WebP matching their extension; C64 screenshots ideally 320 × 200 without border. Only your own work – no texts
@@ -121,6 +124,6 @@ repository.
 or becomes required, `version` goes up and older Breadbin versions refuse such files with a notice.
 
 Fixed for 1.0 (as of 2026-11-26): the fields above and their meaning stay the same in version 1. Added so far:
-`texts` (0.8.0), `more_images` (0.9.4) and `kind`, `group`, `party`, `place` (0.9.5). A new picture kind does not go into `images` but into a separate field like
+`texts` (0.8.0), `more_images` (0.9.4), `kind`, `group`, `party`, `place` (0.9.5) and `platform` (0.9.9, prepared). A new picture kind does not go into `images` but into a separate field like
 `more_images`, because older versions reject a game with an unknown kind in `images`. How the app versions its own
 database is described in `Datenbank.md`.

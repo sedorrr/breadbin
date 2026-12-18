@@ -1,0 +1,12 @@
+[package]
+name = "breadbin-fernbedienung"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Breadbin plugin: remote control for devices and VICE"
+
+[dependencies]
+anyhow = "1.0.104"
+breadbin-plugin-sdk = { path = "../../plugin-sdk" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"

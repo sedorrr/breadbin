@@ -15,17 +15,18 @@
       <button id="btn-about" class="icon-btn" title="Über Breadbin" aria-label="Über Breadbin">ⓘ</button>
       <button id="btn-settings" class="icon-btn" title="Einstellungen: Sprache, ScreenScraper-Zugang" aria-label="Einstellungen">⚙</button>
     </header>
-    <section class="card" id="ss-card">
+    <section class="side card" id="ss-card" data-key="scrape">
       <div class="section-head">
-        <h2>Beschreibungen</h2>
-        <button class="small open-settings" title="Zugang zu ScreenScraper einrichten">Zugang</button>
+        <button class="fold" aria-expanded="true"><span class="chev">▾</span><h2>Beschreibungen</h2><span class="count" id="ss-count"></span></button>
       </div>
-      <div class="progress" aria-hidden="true"><div class="bar" id="ss-bar"></div></div>
-      <p id="ss-progress-text" class="meta"></p>
-      <p id="scraper-state" class="meta"></p>
-      <div class="stack">
-        <button id="btn-scrape-all" class="primary" title="Alle Einträge ohne Beschreibung bei ScreenScraper nachschlagen">Alle ohne Beschreibung holen</button>
-        <button id="btn-scrape-list" title="Beschreibungen und Bilder für alle Einträge der aktuellen Trefferliste holen">Nur für die Trefferliste</button>
+      <div class="section-body">
+        <div class="progress" aria-hidden="true"><div class="bar" id="ss-bar"></div></div>
+        <p id="ss-progress-text" class="meta"></p>
+        <p class="meta ss-state"><span id="scraper-state"></span> <button class="link open-settings" title="Zugang zu ScreenScraper einrichten">ScreenScraper-Zugang …</button></p>
+        <div class="stack" id="ss-buttons">
+          <button id="btn-scrape-all" class="primary" title="Alle Einträge ohne Beschreibung bei ScreenScraper nachschlagen">Alle ohne Beschreibung holen</button>
+          <button id="btn-scrape-list" title="Beschreibungen und Bilder für alle Einträge der aktuellen Trefferliste holen">Nur für die Trefferliste</button>
+        </div>
       </div>
     </section>
     <section class="side" data-key="sources">
@@ -43,22 +44,41 @@
       </div>
       <div class="section-body"><ul id="devices" class="rows list"></ul></div>
     </section>
-    <section class="side collapsed" data-key="share">
+    <section class="side" data-key="share">
       <div class="section-head">
-        <button class="fold" aria-expanded="false"><span class="chev">▾</span><h2>Teilen</h2><span class="count" id="share-count"></span></button>
+        <button class="fold" aria-expanded="true"><span class="chev">▾</span><h2>Gemeinschaftsdaten</h2><span class="count" id="share-count"></span></button>
+        <a href="#" id="community-web" class="small-link" hidden title="Statistik und Suche der Gemeinschaftsdaten im Browser öffnen">im Web</a>
       </div>
       <div class="section-body">
-        <p class="meta">Selbst geschriebene Angaben und eigene Bilder als Datei weitergeben oder die Datei eines anderen einlesen. Von ScreenScraper Übernommenes bleibt draußen.</p>
-        <div class="stack">
-          <button id="btn-share-export" title="Selbst geschriebene Angaben und eigene Bilder als Austauschdatei speichern">Austauschdatei speichern …</button>
-          <button id="btn-share-import" title="Austauschdatei eines anderen einlesen; eigene Angaben bleiben unangetastet">Austauschdatei einlesen …</button>
-        </div>
-        <h4 class="share-sub">Gemeinschaftsdatenbank <a href="#" id="community-web" class="small-link" hidden title="Statistik und Suche der Gemeinschaftsdaten im Browser öffnen">im Web ansehen</a></h4>
         <div class="stack">
           <button id="btn-community-update" title="Den aktuellen Stand der Gemeinschaftsdatenbank herunterladen und einlesen (Adresse in den Einstellungen)">Gemeinschaftsdaten aktualisieren</button>
           <button id="btn-community-submit" hidden title="Selbst geschriebene Angaben direkt an den Server der Gemeinschaftsdatenbank schicken; dort werden sie geprüft">Beitrag einsenden …</button>
-          <button id="btn-community-contribute" title="Selbst geschriebene Angaben im Aufbau der Gemeinschaftsdatenbank in einen Ordner schreiben, z. B. in die Arbeitskopie eines Forks – dann per Pull Request einreichen">Beitrag vorbereiten …</button>
         </div>
+        <details class="more-share">
+          <summary>Weitere: Austauschdatei, Beitrag vorbereiten</summary>
+          <p class="meta">Selbst geschriebene Angaben und eigene Bilder als Datei weitergeben oder die Datei eines anderen einlesen. Von ScreenScraper Übernommenes bleibt draußen.</p>
+          <div class="stack">
+            <button id="btn-share-export" title="Selbst geschriebene Angaben und eigene Bilder als Austauschdatei speichern">Austauschdatei speichern …</button>
+            <button id="btn-share-import" title="Austauschdatei eines anderen einlesen; eigene Angaben bleiben unangetastet">Austauschdatei einlesen …</button>
+            <button id="btn-community-contribute" title="Selbst geschriebene Angaben im Aufbau der Gemeinschaftsdatenbank in einen Ordner schreiben, z. B. in die Arbeitskopie eines Forks – dann per Pull Request einreichen">Beitrag vorbereiten …</button>
+          </div>
+        </details>
+      </div>
+    </section>
+    <div id="plugin-cards"></div>
+    <section class="side collapsed" data-key="plugins">
+      <div class="section-head">
+        <button class="fold" aria-expanded="false"><span class="chev">▾</span><h2>Erweiterungen</h2><span class="count" id="plugins-count"></span></button>
+        <button id="btn-plugin-cancel" class="small" hidden>Abbrechen</button>
+      </div>
+      <div class="section-body">
+        <p class="meta">Plugins ergänzen Breadbin um weitere Funktionen. Jedes Plugin ist ein eigenes Programm und anfangs ausgeschaltet.</p>
+        <ul id="plugins" class="rows list"></ul>
+        <div class="stats-buttons">
+          <button id="btn-plugin-jobs" class="small">Automatik …</button>
+          <button id="btn-plugin-journal" class="small">Verlauf …</button>
+        </div>
+        <p class="meta">Eigene Plugins gehören in diesen Ordner: <span id="plugins-dir" class="plugins-dir"></span></p>
       </div>
     </section>
     <section class="side collapsed" data-key="stats">
@@ -231,6 +251,7 @@
     </div>
     <footer id="status">
       <span id="status-text">Bereit</span>
+      <span id="status-progress" class="progress" hidden><span class="bar"></span></span>
       <button id="btn-errors" class="link" hidden>Fehler anzeigen</button>
       <button id="btn-update" class="link" hidden></button>
       <span class="spacer"></span>
@@ -522,5 +543,7 @@
   <script src="i18n.js"></script>
   <script src="versionen.js"></script>
   <script src="app.js"></script>
+  <script src="pluginstyle.js"></script>
+  <script src="plugins.js"></script>
 </body>
 </html>

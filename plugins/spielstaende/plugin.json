@@ -1,0 +1,29 @@
+{
+  "protocol": 1,
+  "id": "spielstaende",
+  "version": "0.1.0",
+  "name": {"de": "Spielstände sichern", "en": "Back up savegames"},
+  "description": {
+    "de": "Holt Spielstände von allen Geräten auf den Rechner: veränderte Disketten im Startordner von Breadbin und Dateien aus Ordnern deiner Wahl. Jeder Stand wird eine eigene Datei, nichts wird überschrieben.",
+    "en": "Fetches savegames from all devices to this computer: changed disks in Breadbin's launch folder and files from folders of your choice. Every state becomes a file of its own, nothing is overwritten."
+  },
+  "author": "Breadbin",
+  "license": "GPL-3.0-or-later",
+  "help": {"de": "LIESMICH.md", "en": "README.md"},
+  "run": {"windows": "breadbin-spielstaende.exe", "macos": "breadbin-spielstaende", "linux": "breadbin-spielstaende"},
+  "permissions": ["library.read", "devices.read", "device.read", "plan.local"],
+  "actions": [
+    {"id": "backup", "context": "global", "automatic": true,
+     "label": {"de": "Spielstände sichern …", "en": "Back up savegames …"}}
+  ],
+  "settings": [
+    {"key": "backup_dir", "type": "folder",
+     "label": {"de": "Zielordner (leer = Ordner „Spielstände“ im Datenordner des Plugins)", "en": "Target folder (empty = folder “Savegames” in the plugin's data folder)"}},
+    {"key": "launch_dirs", "type": "bool", "default": true,
+     "label": {"de": "Veränderte Disketten im Startordner von Breadbin sichern", "en": "Back up changed disks in Breadbin's launch folder"}},
+    {"key": "folders", "type": "device_folders", "default": [],
+     "label": {"de": "Weitere Ordner auf Geräten (darin gilt als Spielstand, was nicht in der Bibliothek steht)", "en": "More folders on devices (anything there that is not in the library counts as a savegame)"}},
+    {"key": "patterns", "type": "patterns", "default": ["*.d64", "*.d71", "*.d81", "*.g64"],
+     "label": {"de": "Dateien in diesen Ordnern (Muster)", "en": "Files in these folders (patterns)"}}
+  ]
+}

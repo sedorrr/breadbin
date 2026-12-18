@@ -160,6 +160,15 @@ pub fn save_device(conn: &Connection, d: &Device) -> Result<i64> {
 
 /// Kennung und MAC eines gerade erreichten Geräts merken (leere Werte lassen das Gespeicherte stehen).
 /// Gibt zurück, ob sich etwas geändert hat.
+/// WLAN-MAC nachtragen (zum Einschalten per Wake-on-WiFi), aber nur, wenn noch keine eingetragen ist.
+pub fn remember_wifi_mac(conn: &Connection, id: i64, mac: &str) -> Result<bool> {
+    let n = conn.execute(
+        "UPDATE devices SET wifi_mac = ?1 WHERE id = ?2 AND wifi_mac = '' AND ?1 <> ''",
+        params![mac.trim(), id],
+    )?;
+    Ok(n > 0)
+}
+
 pub fn remember_identity(conn: &Connection, id: i64, unique_id: &str, mac: &str) -> Result<bool> {
     let n = conn.execute(
         "UPDATE devices SET unique_id = CASE WHEN ?1 <> '' THEN ?1 ELSE unique_id END,
@@ -513,6 +522,73 @@ impl Rest {
         ))
     }
 
+    /// Bis zu 128 Byte in den C64-Speicher schreiben (DMA, `PUT machine:writemem`).
+    pub fn writemem(&self, address: u16, data: &[u8]) -> Result<()> {
+        anyhow::ensure!(
+            !data.is_empty() && data.len() <= 128,
+            "writemem: 1–128 Byte"
+        );
+        let hex: String = data.iter().map(|b| format!("{b:02X}")).collect();
+        self.call(
+            "PUT",
+            "machine:writemem",
+            &[("address", &format!("{address:04X}")), ("data", &hex)],
+        )
+        .map(|_| ())
+    }
+
+    /// Tasten und Joystick (`POST machine:input`, Rumpf `{"events": […]}`).
+    pub fn input(&self, events: &Value) -> Result<()> {
+        let mut req = self
+            .agent
+            .post(format!("{}/machine:input", self.base))
+            .header("Content-Type", "application/json");
+        if !self.password.is_empty() {
+            req = req.header("X-Password", &self.password);
+        }
+        let body = serde_json::json!({ "events": events }).to_string();
+        let mut resp = match req.send(body.as_bytes()) {
+            Ok(r) => r,
+            Err(ureq::Error::Io(e)) => return Err(ftp::unreachable_error(&self.host, &e, "REST")),
+            Err(e) => bail!(tr!(
+                "Gerät {} antwortet nicht: {e}",
+                "Device {} does not answer: {e}",
+                self.host
+            )),
+        };
+        let status = resp.status().as_u16();
+        if (200..300).contains(&status) {
+            return Ok(());
+        }
+        let body = resp.body_mut().read_to_string().unwrap_or_default();
+        if status == 404 || status == 501 {
+            bail!(tr!(
+                "Dieses Gerät nimmt keine Eingaben über das Netz an (Firmware zu alt oder Steckmodul).",
+                "This device does not accept input over the network (firmware too old, or a cartridge)."
+            ));
+        }
+        bail!(tr!(
+            "Gerät meldet: Fehler {status} {}",
+            "Device reports: error {status} {}",
+            body.trim().chars().take(200).collect::<String>()
+        ))
+    }
+
+    /// C64 zurücksetzen (`machine:reset`; ein eingelegtes Modul startet wieder).
+    pub fn reset(&self) -> Result<()> {
+        self.call("PUT", "machine:reset", &[]).map(|_| ())
+    }
+
+    /// Anhalten (`machine:pause`) bzw. weiterlaufen lassen (`machine:resume`).
+    pub fn pause(&self, on: bool) -> Result<()> {
+        let path = if on {
+            "machine:pause"
+        } else {
+            "machine:resume"
+        };
+        self.call("PUT", path, &[]).map(|_| ())
+    }
+
     pub fn mount(&self, path: &str, kind: &str) -> Result<()> {
         self.call(
             "PUT",
@@ -719,6 +795,27 @@ fn pick_source(locations: &[db::Location]) -> Option<&db::Location> {
         .or_else(|| locations.iter().find(|l| l.source_kind != "local"))
         .or_else(|| locations.iter().find(|l| l.source_kind == "local"))
         .or_else(|| locations.first())
+}
+
+/// Inhalt zu einer Prüfsumme aus der Bibliothek holen (bester Fundort) und die Prüfsumme kontrollieren.
+pub fn read_content(
+    conn: &Connection,
+    sha1: &str,
+    password_for: &dyn Fn(&str) -> String,
+) -> Result<Vec<u8>> {
+    let d = db::details(conn, sha1)?;
+    let loc = pick_source(&d.locations)
+        .context(tr!("kein Speicherort bekannt", "no storage location known"))?;
+    let data = read_location(loc, password_for)?;
+    use sha1::Digest;
+    if !hex::encode(sha1::Sha1::digest(&data)).eq_ignore_ascii_case(sha1) {
+        bail!(tr!(
+            "Datei hat sich seit dem Scan verändert: {}",
+            "File changed since the scan: {}",
+            loc.path
+        ));
+    }
+    Ok(data)
 }
 
 pub(crate) fn read_location(
@@ -2323,6 +2420,15 @@ mod tests {
             "anderer",
         )
         .unwrap();
+        assert!(remember_wifi_mac(&conn, d.id, "3C:DC:75:44:58:48").unwrap());
+        assert!(
+            !remember_wifi_mac(&conn, d.id, "AA:AA:AA:AA:AA:AA").unwrap(),
+            "eingetragene WLAN-MAC bleibt"
+        );
+        assert_eq!(
+            get_device(&conn, d.id).unwrap().wifi_mac,
+            "3C:DC:75:44:58:48"
+        );
         assert!(remember_identity(&conn, d.id, "", "AA:BB:CC:DD:EE:FF").unwrap());
         assert!(
             !remember_identity(&conn, d.id, "", "AA:BB:CC:DD:EE:FF").unwrap(),

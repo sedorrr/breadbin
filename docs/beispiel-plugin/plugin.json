@@ -1,0 +1,23 @@
+{
+  "protocol": 1,
+  "id": "beispiel",
+  "version": "1.0.0",
+  "name": {"de": "Beispiel", "en": "Example"},
+  "description": {
+    "de": "Zeigt Geräte und Listen, die Titel markierter Spiele, die Formate einer Liste und Angaben zu einem Gerät – Vorlage für eigene Plugins.",
+    "en": "Shows devices and lists, the titles of marked games, the formats in a list and details of a device – a template for your own plugins."
+  },
+  "author": "Breadbin",
+  "license": "GPL-3.0-or-later",
+  "run": {"interpreter": "python3", "script": "main.py"},
+  "permissions": ["devices.read", "library.read"],
+  "actions": [
+    {"id": "overview", "context": "global", "label": {"de": "Übersicht …", "en": "Overview …"}},
+    {"id": "titles", "context": "selection", "label": {"de": "Titel zeigen", "en": "Show titles"}},
+    {"id": "list_count", "context": "list", "label": {"de": "Formate zählen", "en": "Count formats"}},
+    {"id": "device_info", "context": "device", "label": {"de": "Geräteangaben", "en": "Device details"}}
+  ],
+  "settings": [
+    {"key": "greeting", "type": "string", "label": {"de": "Begrüßung", "en": "Greeting"}, "default": "Hallo"}
+  ]
+}

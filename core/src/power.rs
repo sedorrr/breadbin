@@ -395,6 +395,14 @@ fn locally_administered(mac: &str) -> bool {
     u8::from_str_radix(mac.get(..2).unwrap_or("00"), 16).is_ok_and(|b| b & 0x02 != 0)
 }
 
+/// WLAN-MAC eines Ultimate aus der MAC, die der ARP-Speicher für seine Adresse kennt: nur wenn sie eine
+/// Herstellerkennung hat (die Ethernet-Schnittstelle hat eine lokal vergebene `02:15:41:…`) und nicht die
+/// gemeldete Ethernet-MAC ist. So lässt sich die WLAN-MAC nachtragen, sobald ein Gerät über WLAN erreichbar ist.
+pub fn wifi_mac_from_arp(arp: Option<&str>, ethernet_mac: &str) -> Option<String> {
+    let mac = normalize_mac(arp?)?;
+    (!locally_administered(&mac) && !mac.eq_ignore_ascii_case(ethernet_mac.trim())).then_some(mac)
+}
+
 /// MAC als `AA:BB:CC:DD:EE:FF`; nimmt auch `a:b:…` (macOS-ARP) und `aa-bb-…` (Windows).
 pub fn normalize_mac(s: &str) -> Option<String> {
     let parts: Vec<&str> = s.trim().split([':', '-']).collect();
@@ -480,6 +488,24 @@ fn fill_wifi_macs(list: &mut [Found], lookup: impl Fn(&str) -> Option<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wlan_mac_aus_arp() {
+        // C64 Ultimate über WLAN: MAC mit Herstellerkennung, Ethernet-MAC nicht gemeldet.
+        assert_eq!(
+            wifi_mac_from_arp(Some("3c:dc:75:44:58:48"), "").as_deref(),
+            Some("3C:DC:75:44:58:48")
+        );
+        // Über LAN erreicht: lokal vergebene Ethernet-MAC ist keine WLAN-MAC.
+        assert_eq!(wifi_mac_from_arp(Some("02:15:41:6e:00:d2"), ""), None);
+        // Gemeldete Ethernet-MAC zählt nie als WLAN-MAC.
+        assert_eq!(
+            wifi_mac_from_arp(Some("98:88:E0:06:F6:78"), "98:88:e0:06:f6:78"),
+            None
+        );
+        assert_eq!(wifi_mac_from_arp(None, ""), None);
+        assert_eq!(wifi_mac_from_arp(Some("(incomplete)"), ""), None);
+    }
 
     #[test]
     fn arp_ausgaben_und_wlan_mac() {

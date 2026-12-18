@@ -1,0 +1,139 @@
+/* C64-Farben: Breadbin in Farben der Commodore-Rechner (Pepto-Palette).
+   Ein Plugin-Stylesheet überschreibt die Farbvariablen aus style.css; es gilt nach style.css.
+   Die Einstellungen kommen als Merkmale am <html> an:
+   data-c64-farben-palette (c64, c128, sx64, gruen, eigene), data-c64-farben-akzent,
+   data-c64-farben-knoepfe (normal, eckig, rund, taste), data-c64-farben-rahmen (on/off).
+   Farben kommen als CSS-Variablen: --c64-farben-grund, --c64-farben-schrift, --c64-farben-akzentfarbe. */
+
+/* C64-Startbildschirm: Blau und Hellblau (Standard) */
+:root,
+:root:root {
+  --bg: #352879;          /* Blau */
+  --panel: #40318d;
+  --text: #a59ff0;        /* Hellblau, etwas aufgehellt für Lesbarkeit */
+  --muted: #8a80d8;
+  --line: #5a4cb0;
+  --accent: #b8b0ff;
+  --accent-text: #352879;
+  --row-hover: #4a3c9e;
+  --row-sel: #6c5eb5;
+  --danger: #ff9a8f;
+  --c64f-field: #2c2167;
+  --c64f-border: #6c5eb5;  /* Hellblau */
+  color-scheme: dark;
+}
+
+/* C128: Dunkelgrau und Hellgrün */
+:root:root[data-c64-farben-palette="c128"] {
+  --bg: #444444;
+  --panel: #4e4e4e;
+  --text: #9ad284;
+  --muted: #84b572;
+  --line: #6c6c6c;
+  --accent: #9ad284;
+  --accent-text: #2a2a2a;
+  --row-hover: #555555;
+  --row-sel: #6c6c6c;
+  --danger: #ff9a8f;
+  --c64f-field: #3a3a3a;
+  --c64f-border: #9ad284;
+  color-scheme: dark;
+}
+
+/* SX-64: weißer Hintergrund, blaue Schrift */
+:root:root[data-c64-farben-palette="sx64"] {
+  --bg: #ffffff;
+  --panel: #f1effb;
+  --text: #352879;
+  --muted: #6c5eb5;
+  --line: #cdc8ec;
+  --accent: #6c5eb5;
+  --accent-text: #ffffff;
+  --row-hover: #e6e3f8;
+  --row-sel: #d2ccf2;
+  --danger: #9a3b2b;
+  --c64f-field: #ffffff;
+  --c64f-border: #6c5eb5;
+  color-scheme: light;
+}
+
+/* Grüner Monitor (einfarbig) */
+:root:root[data-c64-farben-palette="gruen"] {
+  --bg: #0b120b;
+  --panel: #101c10;
+  --text: #7fe07f;
+  --muted: #4fa04f;
+  --line: #245024;
+  --accent: #7fe07f;
+  --accent-text: #0b120b;
+  --row-hover: #173017;
+  --row-sel: #245024;
+  --danger: #ffb070;
+  --c64f-field: #0e180e;
+  --c64f-border: #3f8f3f;
+  color-scheme: dark;
+}
+
+/* Eigene Farben: Hintergrund und Schrift gewählt, die übrigen Töne daraus gemischt. */
+:root:root[data-c64-farben-palette="eigene"] {
+  --bg: var(--c64-farben-grund, #352879);
+  --text: var(--c64-farben-schrift, #a59ff0);
+  --panel: color-mix(in srgb, var(--bg) 90%, var(--text));
+  --muted: color-mix(in srgb, var(--text) 72%, var(--bg));
+  --line: color-mix(in srgb, var(--text) 30%, var(--bg));
+  --accent: var(--text);
+  --accent-text: var(--bg);
+  --row-hover: color-mix(in srgb, var(--text) 12%, var(--bg));
+  --row-sel: color-mix(in srgb, var(--text) 28%, var(--bg));
+  --c64f-field: color-mix(in srgb, var(--bg) 85%, black);
+  --c64f-border: color-mix(in srgb, var(--text) 55%, var(--bg));
+}
+
+/* Akzentfarbe (Knöpfe, Links, Auswahl) – „passend“ lässt die der Palette. */
+:root:root[data-c64-farben-akzent="gelb"] { --accent: #b8c76f; --accent-text: #222222; }
+:root:root[data-c64-farben-akzent="hellgruen"] { --accent: #9ad284; --accent-text: #222222; }
+:root:root[data-c64-farben-akzent="cyan"] { --accent: #70a4b2; --accent-text: #111111; }
+:root:root[data-c64-farben-akzent="hellrot"] { --accent: #9a6759; --accent-text: #ffffff; }
+:root:root[data-c64-farben-akzent="hellblau"] { --accent: #6c5eb5; --accent-text: #ffffff; }
+:root:root[data-c64-farben-akzent="weiss"] { --accent: #ffffff; --accent-text: #352879; }
+:root:root[data-c64-farben-akzent="eigene"] { --accent: var(--c64-farben-akzentfarbe, #b8c76f); --accent-text: var(--bg); }
+
+input, select, textarea, button {
+  background: var(--c64f-field);
+  color: var(--text);
+  border-color: var(--line);
+}
+
+button.primary {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+/* Rahmen ums Fenster wie der Bildschirmrand des C64 */
+:root[data-c64-farben-rahmen="on"] body {
+  border: 14px solid var(--c64f-border);
+}
+
+/* Knopfform. Gilt für echte Knöpfe, nicht für aufklappbare Überschriften, Links und Symbole. */
+:root[data-c64-farben-knoepfe="eckig"] button:not(.fold):not(.link):not(.icon-btn) { border-radius: 0; }
+:root[data-c64-farben-knoepfe="rund"] button:not(.fold):not(.link):not(.icon-btn) { border-radius: 999px; padding-left: 12px; padding-right: 12px; }
+
+/* C64-Tasten: braune Tastenkappen mit heller Schrift; Hauptknöpfe hell wie die Funktionstasten F1–F8. */
+:root[data-c64-farben-knoepfe="taste"] button:not(.fold):not(.link):not(.icon-btn) {
+  background: linear-gradient(#6e5c4a, #4b3d31);
+  color: #f0e8d6;
+  border: 1px solid #2c231b;
+  border-bottom-width: 3px;
+  border-radius: 4px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+:root[data-c64-farben-knoepfe="taste"] button.primary:not(.fold):not(.link):not(.icon-btn) {
+  background: linear-gradient(#d8cfbd, #aea38e);
+  color: #3a2f25;
+  border-color: #6d6252;
+}
+:root[data-c64-farben-knoepfe="taste"] button:not(.fold):not(.link):not(.icon-btn):hover { filter: brightness(1.12); }
+:root[data-c64-farben-knoepfe="taste"] button:not(.fold):not(.link):not(.icon-btn):active:not(:disabled) {
+  border-bottom-width: 1px;
+  transform: translateY(2px);
+}

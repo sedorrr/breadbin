@@ -1,0 +1,34 @@
+{
+  "protocol": 1,
+  "id": "fernbedienung",
+  "version": "0.1.0",
+  "name": {"de": "Fernbedienung", "en": "Remote control"},
+  "description": {
+    "de": "Fenster zum Fernsteuern von Ultimate, BMC64, BMX, TeensyROM und dem von Breadbin gestarteten VICE: laufendes Bild, Joystick, Tasten, Text tippen, Reset, Pause, gewähltes Spiel starten, Fotos speichern.",
+    "en": "Window to remote-control Ultimate, BMC64, BMX, TeensyROM and the VICE started by Breadbin: live picture, joystick, keys, typing text, reset, pause, start the selected game, save pictures."
+  },
+  "author": "Breadbin",
+  "license": "GPL-3.0-or-later",
+  "help": {"de": "LIESMICH.md", "en": "README.md"},
+  "run": {"windows": "breadbin-fernbedienung.exe", "macos": "breadbin-fernbedienung", "linux": "breadbin-fernbedienung"},
+  "permissions": ["devices.read", "device.control"],
+  "actions": [
+    {"id": "open", "context": "global", "label": {"de": "Fernbedienung öffnen …", "en": "Open remote control …"}},
+    {"id": "button", "context": "internal", "label": {"de": "Knopf", "en": "Button"}}
+  ],
+  "settings": [
+    {"key": "interval_ms", "type": "choice", "choices": ["250", "500", "1000", "2000"], "default": "500",
+     "label": {"de": "Bild auffrischen alle … ms", "en": "Refresh picture every … ms"}},
+    {"key": "photo_dir", "type": "folder",
+     "label": {"de": "Ordner für Fotos (leer = Ordner „Fotos“ im Datenordner des Plugins)", "en": "Folder for pictures (empty = folder “Pictures” in the plugin's data folder)"}},
+    {"key": "macros", "type": "group_list", "default": [
+       {"name": "LOAD\"*\",8,1 + RUN", "text": "load\"*\",8,1\\nrun\\n"},
+       {"name": "Directory", "text": "load\"$\",8\\nlist\\n"}
+     ],
+     "label": {"de": "Eigene Textknöpfe (\\n = RETURN)", "en": "Own text buttons (\\n = RETURN)"},
+     "fields": [
+       {"key": "name", "type": "string", "label": {"de": "Beschriftung", "en": "Label"}},
+       {"key": "text", "type": "string", "label": {"de": "Text", "en": "Text"}}
+     ]}
+  ]
+}

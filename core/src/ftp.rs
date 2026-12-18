@@ -267,6 +267,12 @@ impl Ftp {
             .map(|_| ())
     }
 
+    /// Entfernt einen leeren Ordner.
+    pub fn rmdir(&mut self, path: &str) -> Result<()> {
+        self.cmd_expect(&format!("RMD {path}"), &[250, 200])
+            .map(|_| ())
+    }
+
     /// Legt einen Ordner an; ein schon vorhandener Ordner ist kein Fehler.
     pub fn mkdir(&mut self, path: &str) -> Result<()> {
         let (code, text) = self

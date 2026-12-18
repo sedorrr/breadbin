@@ -1,5 +1,5 @@
 [workspace]
-members = ["core", "src-tauri"]
+members = ["core", "src-tauri", "plugin-sdk", "plugins/abgleich", "plugins/spielstaende", "plugins/fernbedienung", "plugins/merkzettel"]
 resolver = "3"
 
 [profile.release]

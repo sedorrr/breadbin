@@ -330,11 +330,12 @@ dependencies = [
 
 [[package]]
 name = "breadbin"
-version = "0.9.8"
+version = "0.9.9"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
  "breadbin-core",
+ "chrono",
  "keyring",
  "rusqlite",
  "serde",
@@ -347,11 +348,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "breadbin-abgleich"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "breadbin-plugin-sdk",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha1",
+ "tempfile",
+]
+
+[[package]]
 name = "breadbin-core"
-version = "0.9.8"
+version = "0.9.9"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
+ "breadbin-plugin-sdk",
+ "chrono",
  "crc32fast",
  "hex",
  "if-addrs",
@@ -367,6 +383,46 @@ dependencies = [
  "walkdir",
  "windows-sys 0.61.2",
  "zip",
+]
+
+[[package]]
+name = "breadbin-fernbedienung"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "breadbin-plugin-sdk",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "breadbin-merkzettel"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "breadbin-plugin-sdk",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "breadbin-plugin-sdk"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "breadbin-spielstaende"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "breadbin-plugin-sdk",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

@@ -1,0 +1,187 @@
+{
+  "protocol": 1,
+  "id": "c64-farben",
+  "version": "0.3.0",
+  "name": {
+    "de": "C64-Farben (Beispiel)",
+    "en": "C64 colours (example)"
+  },
+  "description": {
+    "de": "Beispiel für eine reine Gestaltung ohne eigenes Programm: Breadbin in den Farben des C64-Startbildschirms, des C128, des SX-64, eines grünen Monitors oder in eigenen Farben – mit Akzentfarbe, Knopfform (auch als C64-Tasten) und Rahmen.",
+    "en": "Example of a style-only plugin without a program of its own: Breadbin in the colours of the C64 start screen, the C128, the SX-64, a green monitor or colours of your own – with accent colour, button shape (also as C64 keys) and border."
+  },
+  "author": "Breadbin",
+  "license": "GPL-3.0-or-later",
+  "help": {
+    "de": "LIESMICH.md",
+    "en": "README.md"
+  },
+  "permissions": [
+    "ui.extend"
+  ],
+  "settings": [
+    {
+      "key": "palette",
+      "type": "choice",
+      "default": "c64",
+      "label": {
+        "de": "Farben",
+        "en": "Colours"
+      },
+      "choices": [
+        "c64",
+        "c128",
+        "sx64",
+        "gruen",
+        "eigene"
+      ],
+      "choice_labels": {
+        "c64": {
+          "de": "C64-Startbildschirm (Blau/Hellblau)",
+          "en": "C64 start screen (blue/light blue)"
+        },
+        "c128": {
+          "de": "C128 (Dunkelgrau/Hellgrün)",
+          "en": "C128 (dark grey/light green)"
+        },
+        "sx64": {
+          "de": "SX-64 (Weiß/Blau)",
+          "en": "SX-64 (white/blue)"
+        },
+        "gruen": {
+          "de": "Grüner Monitor",
+          "en": "Green monitor"
+        },
+        "eigene": {
+          "de": "Eigene Farben (unten wählen)",
+          "en": "Own colours (choose below)"
+        }
+      }
+    },
+    {
+      "key": "grund",
+      "type": "color",
+      "default": "#352879",
+      "label": {
+        "de": "Eigene Farben: Hintergrund",
+        "en": "Own colours: background"
+      }
+    },
+    {
+      "key": "schrift",
+      "type": "color",
+      "default": "#a59ff0",
+      "label": {
+        "de": "Eigene Farben: Schrift",
+        "en": "Own colours: text"
+      }
+    },
+    {
+      "key": "akzent",
+      "type": "choice",
+      "default": "passend",
+      "label": {
+        "de": "Akzentfarbe (Knöpfe, Links, Auswahl)",
+        "en": "Accent colour (buttons, links, selection)"
+      },
+      "choices": [
+        "passend",
+        "hellblau",
+        "gelb",
+        "hellgruen",
+        "cyan",
+        "hellrot",
+        "weiss",
+        "eigene"
+      ],
+      "choice_labels": {
+        "passend": {
+          "de": "passend zu den Farben",
+          "en": "matching the colours"
+        },
+        "hellblau": {
+          "de": "Hellblau",
+          "en": "Light blue"
+        },
+        "gelb": {
+          "de": "Gelb",
+          "en": "Yellow"
+        },
+        "hellgruen": {
+          "de": "Hellgrün",
+          "en": "Light green"
+        },
+        "cyan": {
+          "de": "Cyan",
+          "en": "Cyan"
+        },
+        "hellrot": {
+          "de": "Hellrot",
+          "en": "Light red"
+        },
+        "weiss": {
+          "de": "Weiß",
+          "en": "White"
+        },
+        "eigene": {
+          "de": "Eigene Akzentfarbe (unten wählen)",
+          "en": "Own accent colour (choose below)"
+        }
+      }
+    },
+    {
+      "key": "akzentfarbe",
+      "type": "color",
+      "default": "#b8c76f",
+      "label": {
+        "de": "Eigene Akzentfarbe",
+        "en": "Own accent colour"
+      }
+    },
+    {
+      "key": "knoepfe",
+      "type": "choice",
+      "default": "normal",
+      "label": {
+        "de": "Knöpfe",
+        "en": "Buttons"
+      },
+      "choices": [
+        "normal",
+        "eckig",
+        "rund",
+        "taste"
+      ],
+      "choice_labels": {
+        "normal": {
+          "de": "wie Breadbin",
+          "en": "like Breadbin"
+        },
+        "eckig": {
+          "de": "eckig",
+          "en": "square"
+        },
+        "rund": {
+          "de": "rund",
+          "en": "round"
+        },
+        "taste": {
+          "de": "C64-Tasten (braun, Hauptknöpfe wie die F-Tasten)",
+          "en": "C64 keys (brown, main buttons like the F keys)"
+        }
+      }
+    },
+    {
+      "key": "rahmen",
+      "type": "bool",
+      "default": false,
+      "label": {
+        "de": "Rahmen ums Fenster wie der Bildschirmrand",
+        "en": "Border around the window like the screen border"
+      }
+    }
+  ],
+  "ui": {
+    "style": "farben.css"
+  }
+}

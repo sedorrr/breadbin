@@ -135,7 +135,9 @@ der App verteilt.
 | `src-tauri/` | Tauri-2-App: Befehle für die Oberfläche, Konfiguration, Symbole |
 | `ui/` | Oberfläche (HTML, CSS, JavaScript ohne Build-Schritt) |
 | `packaging/` | Zusatzdateien für die Pakete („Zuerst lesen“ für macOS) |
-| `docs/` | Anleitungen, z. B. [ScreenScraper einrichten](docs/Anleitung_ScreenScraper.md) |
+| `plugin-sdk/` | Crate für Plugins in Rust: Protokoll, Manifest und Plan-Typen |
+| `plugins/` | Plugins von Breadbin (Abgleich, Spielstände, Fernbedienung, Merkzettel, C64-Farben) |
+| `docs/` | Anleitungen, z. B. [ScreenScraper einrichten](docs/Anleitung_ScreenScraper.md) und das [Handbuch für Plugin-Entwickler](docs/plugins.de.md) |
 
 Die Datenbank liegt im Datenordner der App (macOS:
 `~/Library/Application Support/de.dersedor.breadbin/spiele.sqlite`), die Bilder daneben im Ordner `media`.

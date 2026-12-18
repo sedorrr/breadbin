@@ -2,6 +2,17 @@
 // Neue Fassung oben anfügen: { v, date, de: [...], en: [...] }.
 const VERSIONS = [
   {
+    v: "0.9.9", date: "2026-12-18",
+    de: ["Erweiterungen (Plugins): Abgleich, Spielstände sichern, Fernbedienung, Merkzettel, C64-Farben – mit eigener Anleitung",
+      "Seitenleiste aufgeräumt: Gerätestatus vor dem Namen, Startziel sichtbar, Abschnitt „Gemeinschaftsdaten“",
+      "Fortschritt beim Laden der Gemeinschaftsdaten", "WLAN-MAC wird nachgetragen: Einschalten auch beim C64 Ultimate",
+      "Klick auf ⚠ zeigt die Gerätehinweise"],
+    en: ["Extensions (plugins): Sync, Back up savegames, Remote control, Pin list, C64 colours – each with its own guide",
+      "Tidier sidebar: device status before the name, launch target visible, “Community data” section",
+      "Progress while loading community data", "Wi-Fi MAC is filled in later: power on works for the C64 Ultimate too",
+      "Clicking ⚠ shows the device notes"],
+  },
+  {
     v: "0.9.8", date: "2026-12-11",
     de: ["BMC64: Bildschirmfoto (ab 5.6.1), Diskette einlegen ohne Neustart", "Eigene Einträge übernehmen spätere Gemeinschaftsangaben",
       "Mehrere Spiele bearbeiten leert keine Felder mehr", "Genre „Denkspiel“", "1541 Ultimate II+L und TeensyROM von Nutzern geprüft"],

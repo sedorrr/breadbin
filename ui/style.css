@@ -75,6 +75,8 @@ h1 { font-size: 17px; margin: 0; flex: 1; line-height: 1.15; }
 .brand { display: flex; align-items: center; gap: 10px; margin: 0 0 20px; }
 .brand img { flex: none; image-rendering: pixelated; }
 #sidebar section + section { margin-top: 22px; }
+/* Plugin-Karten stehen in einem eigenen Behälter: gleicher Abstand davor, darin und danach. */
+#plugin-cards > section, #plugin-cards + section { margin-top: 22px; }
 .section-head { gap: 6px; }
 .section-head h2 { flex: 1 0 auto; }
 .section-head { flex-wrap: wrap; }
@@ -164,6 +166,11 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
   padding: 6px 16px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted);
 }
 #status-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#status-progress { display: inline-block; width: 140px; flex: none; margin: 0; }
+#status-progress[hidden] { display: none; }
+#status-progress .bar { display: block; }
+#status-progress.unknown .bar { width: 30% !important; animation: status-wander 1.2s ease-in-out infinite alternate; }
+@keyframes status-wander { from { margin-left: 0; } to { margin-left: 70%; } }
 
 /* ---------- Beschreibungen */
 .block { margin-top: 22px; }
@@ -355,6 +362,8 @@ section.side.collapsed .section-body { display: none; }
 section.side.flash { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; transition: outline-color 0.6s; }
 .count { font-size: 11px; color: var(--muted); background: var(--line); border-radius: 999px; padding: 0 7px; }
 .count:empty { display: none; }
+.count { white-space: nowrap; flex: none; }
+#ss-buttons[hidden] { display: none; }
 ul.rows { list-style: none; margin: 0; padding: 0; }
 ul.rows li.row { display: flex; align-items: center; gap: 6px; padding: 7px 0; border-bottom: 1px solid var(--line); }
 ul.rows li.row:last-child { border-bottom: none; }
@@ -376,8 +385,30 @@ details.row-menu .menu-info { font-size: 11px; color: var(--muted); padding: 2px
   margin-bottom: 4px; white-space: normal; word-break: break-all; }
 #sources li.row.scanning { box-shadow: inset 3px 0 0 var(--accent); padding-left: 8px; }
 button.small.icon { width: 26px; height: 24px; padding: 0; font-size: 14px; line-height: 22px; text-align: center; flex: none; }
-button[data-act="off"].icon { color: #3fae5a; }
 button[data-act="wake"].icon { color: var(--muted); }
+
+/* Gerätezeile: Statuspunkt vor dem Namen, nur der Name wird gekürzt */
+#devices .dev-label { display: flex; align-items: center; gap: 5px; min-width: 0; }
+#devices .dev-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#devices .dev-label .hint-mark { flex: none; margin-left: 0; padding: 0; border: none; background: none; min-width: 0;
+  font-size: inherit; line-height: 1; cursor: pointer; }
+#devices .dev-label .hint-mark[hidden] { display: none; }
+#devices button.dev-dot { flex: none; width: 9px; height: 9px; min-width: 0; padding: 0; border: none; border-radius: 50%;
+  background: var(--muted); cursor: pointer; }
+#devices button.dev-dot.on { background: #3fae5a; }
+#devices button.dev-dot.off { background: var(--danger); }
+#devices button.dev-dot:hover { outline: 2px solid var(--line); }
+#devices .target-mark { flex: none; color: var(--accent); font-size: 10px; cursor: help; }
+#devices li.row.target { box-shadow: inset 3px 0 0 var(--accent); padding-left: 8px; }
+details.row-menu .menu button.strong { font-weight: 600; }
+
+/* Beschreibungen als einklappbare Karte, Gemeinschaftsdaten mit „Weitere“ */
+#ss-card.collapsed .section-head { margin-bottom: 0; }
+.section-head .small-link { flex: none; font-size: 12px; color: var(--accent); }
+details.more-share { margin-top: 10px; }
+details.more-share summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+details.more-share summary:hover { color: var(--accent); }
+details.more-share .meta { font-size: 12px; color: var(--muted); margin: 6px 0; }
 .section-head { flex-wrap: nowrap; }
 .variants-list li { display: flex; gap: 4px; align-items: stretch; }
 .variants-list li > button[data-variant] { flex: 1; min-width: 0; }
@@ -443,7 +474,7 @@ dialog#about-dialog { width: min(560px, 94vw); font-size: 13.5px; line-height: 1
 .new-list { display: inline-flex; gap: 4px; }
 .new-list input { width: 9em; }
 #pick-list .pick-head { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-top: 8px; }
-.list-row { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
+.list-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0; }
 .list-row input { flex: 1; }
 .hint-mark { color: #d08a00; margin-left: 6px; cursor: help; }
 #btn-cleanup { margin-top: 8px; }
@@ -476,3 +507,93 @@ dialog#about-dialog { width: min(560px, 94vw); font-size: 13.5px; line-height: 1
 
 /* Felder je Art im Dialog „Angaben“: hidden gegen display von label durchsetzen */
 #own-dialog [hidden] { display: none !important; }
+
+/* Erweiterungen (Plugins) */
+#plugins li { padding: 8px 0; border-bottom: 1px solid var(--line); }
+#plugins p.meta { margin: 2px 0 6px; }
+.plugin-head { display: flex; gap: 6px; align-items: baseline; }
+.plugin-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.plugins-dir { user-select: text; word-break: break-all; }
+dialog.form-dialog.wide-dialog { width: min(720px, 94vw); max-height: 88vh; }
+.form-dialog .prow { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
+.form-dialog .prow input, .form-dialog .prow select { margin-top: 0; }
+.form-dialog .prow .small { flex: none; }
+.form-dialog label.inline { display: flex; gap: 6px; align-items: center; }
+.form-dialog label.inline input { width: auto; margin: 0; display: inline; }
+.pformats { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; }
+.pformats label.inline { margin: 0; }
+.pcard { border: 1px solid var(--line); border-radius: 8px; margin: 10px 0; padding: 4px 12px 10px; }
+.pfield h4 { margin: 14px 0 0; font-size: 13px; }
+.pv-group h4 { margin: 12px 0 4px; font-size: 13px; display: flex; gap: 6px; align-items: center; }
+ul.pv-list { list-style: none; margin: 0; padding: 0; max-height: 40vh; overflow: auto; }
+ul.pv-list li { display: flex; gap: 6px; align-items: center; padding: 3px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+ul.pv-list.journal li, ul.pv-list.jobs li { display: block; padding: 6px 0; }
+.pv-op { color: var(--muted); min-width: 6em; }
+.pv-path { word-break: break-all; }
+.form-dialog [hidden] { display: none !important; }
+
+/* Eigenes Fenster eines Plugins (Fernbedienung, panel.html): frei verschieb- und skalierbar */
+body.panel-page { display: block; overflow: auto; }
+#panel { padding: 12px 14px 16px; }
+body.panel-page .panel-screen img { max-height: calc(100vh - 90px); object-fit: contain; }
+/* Breites Fenster: Bild links, Bedienung rechts daneben */
+@media (min-width: 860px) {
+  body.panel-page .panel-body { display: grid; grid-template-columns: minmax(0, 1fr) 330px; column-gap: 16px; align-items: start; }
+  body.panel-page .panel-body > .panel-screen { grid-column: 1; grid-row: 1 / span 20; position: sticky; top: 0; }
+  body.panel-page .panel-body > .panel-block { grid-column: 2; }
+}
+.panel-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.panel-row .spacer { flex: 1; }
+.panel-row label.inline { margin: 0; }
+.panel-status { min-height: 1.2em; margin: 6px 0; }
+.panel-status.bad { color: var(--bad, #b3261e); }
+.panel-screen img { display: block; width: 100%; aspect-ratio: 384 / 272; background: #000; image-rendering: pixelated; border-radius: 4px; }
+.panel-screen .msg:empty, .panel-block .msg:empty { display: none; }
+.panel-block h4 { margin: 12px 0 4px; font-size: 13px; }
+.panel-keys, .panel-buttons { display: flex; flex-wrap: wrap; gap: 4px; }
+.joypad { display: grid; grid-template-columns: repeat(3, 56px); gap: 4px; margin-top: 6px; user-select: none; touch-action: none; }
+.joypad button { height: 44px; font-size: 18px; }
+.joypad button.fire { font-size: 12px; }
+.joypad button.down { background: var(--accent); color: var(--accent-text); }
+
+/* Erweiterungen der Plugins in der Oberfläche (ui.extend) */
+#list th.pcol, #list td.pcol { max-width: 180px; }
+.plugin-details { margin: 10px 0; }
+.plugin-details h4 { margin: 12px 0 4px; }
+details.psection { border: 1px solid var(--line); border-radius: 6px; margin: 6px 0; padding: 4px 10px; }
+details.psection > summary { cursor: pointer; font-weight: 600; font-size: 13px; padding: 2px 0; }
+.psection-body { padding: 4px 0 6px; font-size: 13px; }
+.psection-body p { margin: 4px 0; }
+table.ptable { border-collapse: collapse; width: 100%; font-size: 12px; }
+table.ptable th, table.ptable td { text-align: left; padding: 2px 6px; border-bottom: 1px solid var(--line); }
+.plugin-menu {
+  position: fixed; z-index: 100; display: flex; flex-direction: column; gap: 2px; padding: 4px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .2);
+}
+.plugin-menu button { text-align: left; }
+.plugin-card-text { white-space: pre-line; }
+.plugin-card-games { list-style: none; margin: 4px 0 6px; padding: 0; max-height: 240px; overflow-y: auto; }
+.plugin-card-games li { padding: 2px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plugin-card-games a { color: inherit; text-decoration: none; }
+.plugin-card-games a:hover { text-decoration: underline; }
+.plugin-card-games .meta { font-size: 0.85em; }
+
+/* ---------- Plugins: Beschreibung in der Seitenleiste (zwei Zeilen), Anleitungsfenster */
+#plugins p.plugin-desc {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+body.help-page { display: block; overflow: auto; }
+.plugin-help { max-width: 760px; margin: 0 auto; padding: 18px 22px 28px; line-height: 1.5; }
+.plugin-help h2 { margin: 0 0 4px; }
+.plugin-help h3 { margin: 20px 0 6px; font-size: 15px; }
+.plugin-help ul, .plugin-help ol { padding-left: 22px; margin: 4px 0 8px; }
+.plugin-help pre { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; overflow-x: auto; }
+.plugin-help pre.plain { white-space: pre-wrap; font-family: inherit; }
+.plugin-help code { font-size: 0.92em; }
+.plugin-help a { color: var(--accent); }
+.plugin-guide h2, .plugin-guide h3, .plugin-guide h4, .plugin-guide h5 { margin: 14px 0 4px; font-size: 14px; }

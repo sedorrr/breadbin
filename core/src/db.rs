@@ -18,7 +18,8 @@ CREATE TABLE IF NOT EXISTS sources(
     label     TEXT NOT NULL,
     location  TEXT NOT NULL UNIQUE,     -- Ordnerpfad bzw. Geräteadresse
     last_scan INTEGER,
-    quick     INTEGER NOT NULL DEFAULT 0 -- Schnellscan: Bekanntes aus anderen Quellen übernehmen
+    quick     INTEGER NOT NULL DEFAULT 0, -- Schnellscan: Bekanntes aus anderen Quellen übernehmen
+    platform  TEXT NOT NULL DEFAULT 'c64' -- Vorgabe für Funde dieser Quelle (siehe PLATFORMS)
 );
 CREATE TABLE IF NOT EXISTS contents(
     sha1       TEXT PRIMARY KEY,
@@ -27,7 +28,8 @@ CREATE TABLE IF NOT EXISTS contents(
     size       INTEGER NOT NULL,
     format     TEXT NOT NULL,
     image_name TEXT,
-    detail     TEXT
+    detail     TEXT,
+    platform   TEXT NOT NULL DEFAULT 'c64' -- Rechner, für den der Inhalt ist (siehe PLATFORMS)
 );
 CREATE TABLE IF NOT EXISTS entries(
     sha1   TEXT NOT NULL REFERENCES contents(sha1) ON DELETE CASCADE,
@@ -154,6 +156,68 @@ CREATE TABLE IF NOT EXISTS devices(
     unique_id  TEXT NOT NULL DEFAULT '', -- Kennung des Ultimate (/v1/info), zum Wiederfinden nach Adresswechsel
     mac        TEXT NOT NULL DEFAULT ''  -- MAC der zuletzt erreichten Adresse (ARP), ebenso
 );
+-- Plugins: eingeschaltet und Einstellungen (JSON wie im Formular). Das Manifest liegt im Plugin-Ordner.
+CREATE TABLE IF NOT EXISTS plugins(
+    id       TEXT PRIMARY KEY,
+    enabled  INTEGER NOT NULL DEFAULT 0,
+    settings TEXT NOT NULL DEFAULT '{}'
+);
+-- Journal ausgeführter Pläne (zum Nachsehen, für plan.applied/journal.results und zum Zurückholen).
+CREATE TABLE IF NOT EXISTS plan_runs(
+    id         INTEGER PRIMARY KEY,
+    plugin     TEXT NOT NULL,
+    title      TEXT NOT NULL,
+    at         INTEGER NOT NULL,          -- Unix-Sekunden
+    unattended INTEGER NOT NULL DEFAULT 0,
+    job_id     INTEGER,                    -- automatischer Lauf: welcher Auftrag
+    backup_dir TEXT NOT NULL DEFAULT '',
+    plan       TEXT NOT NULL,              -- Plan als JSON
+    restored   INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS plan_ops(
+    run_id     INTEGER NOT NULL REFERENCES plan_runs(id) ON DELETE CASCADE,
+    op_id      TEXT NOT NULL,
+    op         TEXT NOT NULL,
+    device     INTEGER,
+    path       TEXT NOT NULL DEFAULT '',   -- Gerätepfad bzw. lokaler Pfad des Ziels
+    ok         INTEGER NOT NULL DEFAULT 0,
+    skipped    INTEGER NOT NULL DEFAULT 0,
+    error      TEXT,
+    existed    INTEGER NOT NULL DEFAULT 0, -- Ziel gab es vorher schon
+    backup     TEXT NOT NULL DEFAULT '',   -- Sicherung der vorherigen Datei
+    dst_size   INTEGER NOT NULL DEFAULT 0,
+    dst_modify INTEGER NOT NULL DEFAULT 0,
+    dst_sha1   TEXT NOT NULL DEFAULT '',   -- SHA-1 des Geschriebenen (Zurückholen nur bei unverändertem Ziel)
+    PRIMARY KEY(run_id, op_id)
+);
+-- Automatische Läufe von Plugin-Aktionen: beim Programmstart und/oder zu Uhrzeit an Wochentagen.
+CREATE TABLE IF NOT EXISTS plugin_jobs(
+    id        INTEGER PRIMARY KEY,
+    plugin    TEXT NOT NULL,
+    action    TEXT NOT NULL,
+    context   TEXT NOT NULL DEFAULT '{}',
+    label     TEXT NOT NULL DEFAULT '',
+    enabled   INTEGER NOT NULL DEFAULT 1,
+    on_start  INTEGER NOT NULL DEFAULT 0,
+    days      TEXT NOT NULL DEFAULT '',    -- Wochentage 1 (Mo) … 7 (So), z. B. '135'
+    time      TEXT NOT NULL DEFAULT '',    -- 'HH:MM' oder leer
+    device_id INTEGER,                     -- Gerät zum Wecken/Ausschalten
+    wake      INTEGER NOT NULL DEFAULT 0,
+    poweroff  INTEGER NOT NULL DEFAULT 0,
+    last_slot TEXT NOT NULL DEFAULT '',    -- zuletzt ausgeführter Termin 'JJJJ-MM-TT HH:MM'
+    last_run  INTEGER
+);
+-- Werte, die Plugins in der Oberfläche zeigen (Recht ui.extend): 'col:<spalte>' je Inhalt (sha1),
+-- 'card:<karte>' mit sha1 = '' (JSON {text: {de, en}, games: [{sha1, note}]}).
+-- `sort`: Sortierschlüssel der Spalte (leer = nach `value`).
+CREATE TABLE IF NOT EXISTS plugin_values(
+    plugin TEXT NOT NULL,
+    key    TEXT NOT NULL,
+    sha1   TEXT NOT NULL DEFAULT '',
+    value  TEXT NOT NULL,
+    sort   TEXT,
+    PRIMARY KEY(plugin, key, sha1)
+);
 ";
 
 pub fn open(path: &Path) -> Result<Connection> {
@@ -180,6 +244,21 @@ pub fn open_in_memory() -> Result<Connection> {
 /// umgedeutet, Tabelle ersetzt); solche Datenbanken öffnet eine ältere Fassung dann nicht mehr.
 /// Beschreibung: `docs/Datenbank.md`.
 pub const SCHEMA_VERSION: i64 = 1;
+
+/// Plattformen, die diese Fassung annimmt (Spalte `platform` in `contents`/`sources`, Feld `platform` im
+/// Austauschformat). Vorbereitet seit 0.9.9; bis weitere freigeschaltet werden, gibt es nur den C64. Wird eine
+/// Plattform freigeschaltet, steigt [`SCHEMA_VERSION`], damit ältere Fassungen solche Einträge nicht als C64 zeigen.
+pub const PLATFORMS: [&str; 1] = ["c64"];
+pub const DEFAULT_PLATFORM: &str = "c64";
+
+/// Plattform zum Speichern: leer → `c64`, sonst klein geschrieben; `None`, wenn diese Fassung sie nicht kennt.
+pub fn normalize_platform(platform: &str) -> Option<&'static str> {
+    let p = platform.trim().to_ascii_lowercase();
+    if p.is_empty() {
+        return Some(DEFAULT_PLATFORM);
+    }
+    PLATFORMS.iter().copied().find(|x| *x == p)
+}
 
 /// Arten von Einträgen (Feld `kind` im Austauschformat). Gespeichert wird `NULL` für Spiele.
 pub const KINDS: [&str; 7] = [
@@ -240,6 +319,13 @@ fn migrate(conn: &Connection) -> Result<()> {
     if !has_column("sources", "quick")? {
         conn.execute_batch("ALTER TABLE sources ADD COLUMN quick INTEGER NOT NULL DEFAULT 0")?;
     }
+    // Plattform (vorbereitet seit 0.9.9): alles Bisherige ist C64.
+    if !has_column("contents", "platform")? {
+        conn.execute_batch("ALTER TABLE contents ADD COLUMN platform TEXT NOT NULL DEFAULT 'c64'")?;
+    }
+    if !has_column("sources", "platform")? {
+        conn.execute_batch("ALTER TABLE sources ADD COLUMN platform TEXT NOT NULL DEFAULT 'c64'")?;
+    }
     // Englische Beschreibung zu eigenen und Gemeinschaftsangaben (`synopsis` = deutsch bzw. bisheriger Text).
     if !has_column("metadata", "history")? {
         conn.execute_batch("ALTER TABLE metadata ADD COLUMN history TEXT")?;
@@ -255,6 +341,9 @@ fn migrate(conn: &Connection) -> Result<()> {
              ALTER TABLE metadata ADD COLUMN party TEXT;
              ALTER TABLE metadata ADD COLUMN place INTEGER;",
         )?;
+    }
+    if !has_column("plugin_values", "sort")? {
+        conn.execute_batch("ALTER TABLE plugin_values ADD COLUMN sort TEXT")?;
     }
     if !has_column("files", "quick")? {
         conn.execute_batch("ALTER TABLE files ADD COLUMN quick INTEGER NOT NULL DEFAULT 0")?;
@@ -570,7 +659,8 @@ pub struct Search {
     pub without_meta: bool,
     /// Art: leer = alle, `game` = Spiele (auch Einträge ohne Angaben), sonst genau diese Art.
     pub kind: String,
-    /// Spalte: title, year, publisher, genre, format, locations (sonst title).
+    /// Spalte: title, year, publisher, genre, format, locations, `p:<plugin>/<spalte>` für eine
+    /// Plugin-Spalte (sonst title).
     pub sort: String,
     pub desc: bool,
     pub limit: i64,
@@ -608,8 +698,17 @@ pub fn search_with(conn: &Connection, s: &Search) -> Result<Vec<GameRow>> {
     let pattern = format!("%{escaped}%");
     // Ohne Leerzeichen verglichen: „spacegun“ findet „Space Gun“ und umgekehrt.
     let squeezed = format!("%{}%", escaped.replace(' ', ""));
+    // Plugin-Spalte: nach ihrem Sortierschlüssel; Zeilen ohne Wert ans Ende.
+    let plugin_col = plugin_sort(&s.sort);
+    let (pv_plugin, pv_key) = plugin_col
+        .map(|(p, c)| (p.to_string(), format!("col:{c}")))
+        .unwrap_or_default();
     // Ausdrücke statt Spaltennummern: „7 IS NULL“ wäre in SQLite die Zahl 7, nicht Spalte 7.
     let sort = match s.sort.as_str() {
+        _ if plugin_col.is_some() => {
+            "(SELECT COALESCE(pv.sort, pv.value) FROM plugin_values pv
+               WHERE pv.plugin = ?15 AND pv.key = ?16 AND pv.sha1 = c.sha1)"
+        }
         "year" => "COALESCE(m.year, MIN(f.year))",
         "publisher" => "COALESCE(m.publisher, MIN(f.publisher))",
         "genre" => "m.genres",
@@ -651,6 +750,9 @@ pub fn search_with(conn: &Connection, s: &Search) -> Result<Vec<GameRow>> {
            AND (?13 = 0 OR m.status IS NULL OR m.status <> 'ok')
            AND (?14 = '' OR (?14 = 'game' AND (m.kind IS NULL OR COALESCE(m.status, '') <> 'ok'))
                 OR (m.status = 'ok' AND m.kind = ?14))
+           -- ?15/?16 (Plugin-Spalte) braucht nur die Sortierung; hier stehen sie, damit die Zahl
+           -- der Parameter immer passt.
+           AND ?15 IS NOT NULL AND ?16 IS NOT NULL
          GROUP BY c.sha1
          HAVING (?5 = 0 OR COUNT(*) > 1)
          ORDER BY ({sort} IS NULL OR {sort} = ''), {sort} COLLATE NOCASE {dir}, 2 COLLATE NOCASE, c.format
@@ -674,7 +776,9 @@ pub fn search_with(conn: &Connection, s: &Search) -> Result<Vec<GameRow>> {
             s.list_id,
             s.only_damaged as i64,
             s.without_meta as i64,
-            s.kind
+            s.kind,
+            pv_plugin,
+            pv_key
         ],
         game_row,
     )?;
@@ -714,9 +818,42 @@ pub fn search_with(conn: &Connection, s: &Search) -> Result<Vec<GameRow>> {
     if s.most_launched {
         // Starts aller Fassungen zählen zusammen; stabil, damit Gleichstände in der SQL-Reihenfolge bleiben.
         groups.sort_by_key(|g| std::cmp::Reverse(g.launch_count));
+    } else if let Some((plugin, column)) = plugin_col {
+        // Zusammengefasst zählt der Wert irgendeiner Fassung (die Liste zeigt ihn genauso).
+        let keys = crate::plugin::ui::sort_keys(conn, plugin, column)?;
+        let key = |g: &GameRow| -> Option<String> {
+            g.variants
+                .iter()
+                .chain(std::iter::once(&g.sha1))
+                .filter_map(|v| keys.get(v))
+                .map(|k| k.to_lowercase())
+                .min()
+        };
+        let mut keyed: Vec<(Option<String>, GameRow)> =
+            groups.into_iter().map(|g| (key(&g), g)).collect();
+        // stabil: Gleichstände behalten die Reihenfolge nach Titel
+        keyed.sort_by(|(a, _), (b, _)| match (a, b) {
+            (Some(a), Some(b)) => {
+                if s.desc {
+                    b.cmp(a)
+                } else {
+                    a.cmp(b)
+                }
+            }
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => std::cmp::Ordering::Equal,
+        });
+        groups = keyed.into_iter().map(|(_, g)| g).collect();
     }
     groups.truncate(limit.try_into().unwrap_or(usize::MAX));
     Ok(groups)
+}
+
+/// `p:<plugin>/<spalte>` → (Plugin, Spalte).
+fn plugin_sort(sort: &str) -> Option<(&str, &str)> {
+    let (p, c) = sort.strip_prefix("p:")?.split_once('/')?;
+    (!p.is_empty() && !c.is_empty()).then_some((p, c))
 }
 
 /// Alle Inhalte mit derselben ScreenScraper-Spielnummer oder aus denselben Ordnern wie `rows`
@@ -1894,6 +2031,34 @@ mod tests {
             }),
             ["Zaxxon", "Archon", "Boulder Dash"]
         );
+        // Plugin-Spalte: nach Sortierschlüssel, ohne Wert ans Ende – zusammengefasst und einzeln.
+        conn.execute_batch(
+            "INSERT INTO plugin_values(plugin, key, sha1, value, sort) VALUES
+               ('m', 'col:pin', 's1', '01.12.2026', '2026-12-01'),
+               ('m', 'col:pin', 's3', '30.11.2026', '2026-11-30')",
+        )
+        .unwrap();
+        for group in [false, true] {
+            assert_eq!(
+                titles(Search {
+                    sort: "p:m/pin".into(),
+                    group,
+                    ..Default::default()
+                }),
+                ["Boulder Dash", "Zaxxon", "Archon"]
+            );
+            assert_eq!(
+                titles(Search {
+                    sort: "p:m/pin".into(),
+                    desc: true,
+                    group,
+                    ..Default::default()
+                }),
+                ["Zaxxon", "Boulder Dash", "Archon"]
+            );
+        }
+        assert_eq!(plugin_sort("p:/x"), None);
+        assert_eq!(plugin_sort("title"), None);
         assert_eq!(
             titles(Search {
                 source_id: Some(2),

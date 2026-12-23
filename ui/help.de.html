@@ -6,6 +6,7 @@
   <a href="#h-devices">Geräte (Ultimate, BMC64, BMX, TeensyROM)</a>
   <a href="#h-launch">Starten und Einlegen</a>
   <a href="#h-emu">Emulator</a>
+  <a href="#h-sid">SID-Musik</a>
   <a href="#h-scraper">Beschreibungen</a>
   <a href="#h-fix">Korrigieren</a>
   <a href="#h-own">Eigene Angaben</a>
@@ -160,10 +161,13 @@ sich anklicken. <b>„Im Netz suchen“</b> öffnet die Suche bei CSDb, GameBase
     Titelbild oder eigene Spielszene gespeichert (320 × 200, ohne Rahmen) – etwa für die
     Gemeinschaftsdaten. „Spielszene“ belegt den nächsten freien der vier Szenenplätze (sind alle voll, wird Szene 4
     ersetzt). Denselben Knopf gibt es im Dialog „Angaben selbst eintragen“ bei jedem Bildplatz.
+    Hat ein Spiel auf dem Ultimate eine eigene Farbpalette gesetzt, liest Breadbin sie mit; dafür hält das Spiel einen
+    Augenblick an, und das Command Interface muss am Gerät eingeschaltet sein (sonst Standardfarben).
     Der Ultimate schickt sein Bild dafür kurz als Videostrom; andere Empfänger (z. B. eine
     Jukebox) verlieren ihn dabei. <b>Nur mit Netzwerkkabel:</b> Den Videostrom schickt der Ultimate ausschließlich über
-    Ethernet; ein Gerät, das nur per WLAN im Netz hängt, liefert kein Bild. Kommt trotz Kabel kein Bild an, blockiert
-    womöglich die Firewall eingehende UDP-Pakete. BMX liefert sein Bild über die Remote API (auch per WLAN); den Rahmen
+    Ethernet; ein Gerät, das nur per WLAN im Netz hängt, liefert kein Bild. Hat er Kabel und WLAN, trag bei
+    diesem Gerät die Adresse des Kabelanschlusses ein. Kommt trotzdem kein Bild an, blockiert womöglich eine Firewall
+    die UDP-Pakete. BMX liefert sein Bild über die Remote API (auch per WLAN); den Rahmen
     schneidet Breadbin dort nach den üblichen VICE-Maßen ab (ungetestet).</li>
   <li><b>Titelbild automatisch</b> (⚙ Einstellungen, Standard aus): Nach „Starten“ wartet die App die eingestellte
     Zeit (Standard 25 Sekunden) und macht ein Bildschirmfoto als eigenes Titelbild – nur wenn das Spiel noch keines
@@ -212,6 +216,32 @@ sich anklicken. <b>„Im Netz suchen“</b> öffnet die Suche bei CSDb, GameBase
     (REU-Größe passend zur Datei, höchstens 16 MB). Andere Emulatoren bekommen sie nicht.</li>
 </ul>
 
+<h3 id="h-sid">SID-Musik (freiwillig)</h3>
+<ul>
+  <li>Breadbin kann auch <b>SID-Musik</b> zeigen und abspielen, etwa die HVSC (High Voltage SID Collection). Beim Hinzufügen
+    über <b>＋</b> bei den Quellen <b>„Ordner mit SID-Musik“</b> wählen (liest nur SIDs, keine Spiele – richtig für eine
+    HVSC) oder <b>„Ordner mit Spielen und SID-Musik“</b>. Bei einer vorhandenen Quelle geht es im Menü ⋯ mit
+    <b>„SID-Musik einlesen“</b> bzw. <b>„Keine Spiele einlesen (nur SID-Musik)“</b>; Breadbin scannt sie gleich. Sonst
+    bleiben <code>.sid</code>-Dateien unbeachtet. Reine SID-Quellen tragen in der Liste die Marke „SID“.</li>
+  <li>SIDs stehen in einer <b>eigenen Datei</b> neben der Spieledatenbank (<code>spiele.sids.sqlite</code>), nur auf diesem
+    Rechner. Sie werden <b>nie eingesandt</b> und erscheinen nicht in der Spieleliste.</li>
+  <li>Sobald eine Quelle SIDs einliest, erscheint über der Liste der Umschalter <b>„Spiele / SID-Musik“</b>. Die Ansicht
+    „SID-Musik“ zeigt Titel, Autor, Jahr, Zahl der Stücke, Länge und SID-Modell (2SID/3SID bei Stücken für mehrere
+    Chips); die Suche findet auch Text aus der STIL. ☆ merkt Favoriten.</li>
+  <li>Die Angaben kommen aus dem Kopf der SID-Datei. <b>Songlängen</b> (<code>Songlengths.md5</code>) und die <b>STIL</b>
+    (<code>STIL.txt</code>, Kommentare und Titel einzelner Stücke) liest Breadbin aus einer gescannten HVSC selbst
+    (Ordner <code>DOCUMENTS</code>; die HVSC darf auch ein direkter Unterordner der Quelle sein). In ⚙ Einstellungen unter „SID-Musik“ lassen sich beide Dateien auch <b>von Hand
+    wählen</b> – das geht vor. Ist eine gewählte Datei gerade nicht erreichbar, bleiben die zuletzt eingelesenen Angaben.
+    SIDs, die nicht aus der HVSC stammen (andere Prüfsumme), haben keine Länge.</li>
+  <li><b>Abspielen</b> geht auf dem Ultimate mit dessen eigenem SID-Player (das Stück kommt in den Startordner,
+    „Startordner leeren“ räumt es weg) und in VICE über <code>vsid</code>, wenn es neben dem eingetragenen
+    <code>x64sc</code> liegt. BMC64, BMX, TeensyROM und Emulatoren ohne <code>vsid</code> bekommen die SID als kleines
+    Programm mit eingebautem Abspieler, das wie ein Spiel startet und Titel, Autor und Stücknummer zeigt. Das klappt
+    mit den allermeisten Stücken; RSIDs mit BASIC-Teil und sehr große Stücke (über etwa 50 KB) lehnt Breadbin mit einem
+    Hinweis ab. Jedes Stück hat in den Details einen eigenen ▶. „■ Stopp“ hält die Musik an (auf Geräten wie „Spiel
+    beenden“, in VICE wird das von Breadbin gestartete Programm geschlossen).</li>
+</ul>
+
 <h3 id="h-scraper">Beschreibungen von ScreenScraper (freiwillig)</h3>
 <ul>
   <li>Zusätzliche Angaben und Bilder von ScreenScraper sind freiwillig. Du brauchst ein kostenloses Konto bei <b>screenscraper.fr</b>; Benutzername und Passwort kommen in
@@ -258,6 +288,11 @@ sich anklicken. <b>„Im Netz suchen“</b> öffnet die Suche bei CSDb, GameBase
     im Dialog). Bei diesen Arten gibt es statt Genre und Spielerzahl die Felder Gruppe, Party und Platz; Mitwirkende
     stehen unter „Entwickler“, etwa „Code: …, Grafik: …, Musik: …“. Die Liste zeigt standardmäßig nur Spiele; die
     Auswahl neben der Ansicht schaltet auf „Alle Arten“ oder eine bestimmte Art um. Cracktros werden nicht aufgenommen.</li>
+  <li><b>Benötigt:</b> Spiele, die Zusatzhardware brauchen, bekommen im Dialog Häkchen bei „Benötigt“: Ultimate (läuft nur dort,
+    etwa weil es Dateien über das Ultimate-DOS lädt), Ultimate Audio, UPIC, REU oder REU 16 MB. Die Liste zeigt das als Schild
+    („Ultimate · REU 16 MB“), die Auswahl „Jede Hardware“ filtert nach „Nur Ultimate“, „Braucht REU“ oder „Ohne
+    Zusatzhardware“. Startest du ein Spiel nur für den Ultimate im Emulator oder auf einem anderen Gerät, fragt Breadbin
+    vorher nach. Die Angabe geht beim Einsenden mit.</li>
   <li><b>Beschreibung auf Deutsch und Englisch:</b> Der Dialog hat ein Feld je Sprache; eine genügt. Die App zeigt den Text in
     der Sprache der Oberfläche, fehlt er, den anderen mit Hinweis. Beim Einsenden gehen beide Sprachen mit, so lesen alle
     Breadbin-Nutzer den Text in ihrer Sprache. Genres stammen aus einer festen Liste und erscheinen ebenfalls übersetzt.</li>
@@ -390,7 +425,7 @@ sich anklicken. <b>„Im Netz suchen“</b> öffnet die Suche bei CSDb, GameBase
 geschrieben wird nur in den Startordner eines Geräts. Passwörter liegen im Schlüsselbund des Systems,
 nie in der Datenbank.</p>
 <p><b>Sichern:</b> „Über Breadbin“ → „Bibliothek sichern …“ speichert Datenbank (Quellen, Geräte, eigene Angaben,
-Listen, Notizen, Einstellungen) und alle Bilder als eine ZIP-Datei. „Sicherung zurückspielen …“ ersetzt damit die
+Listen, Notizen, Einstellungen), die SID-Musik samt Favoriten und alle Bilder als eine ZIP-Datei. „Sicherung zurückspielen …“ ersetzt damit die
 jetzige Bibliothek – etwa auf einem neuen Rechner; die bisherige Datenbank bleibt als
 <code>spiele.vor-wiederherstellung.sqlite</code> im Datenordner. Passwörter gehören nicht dazu, sie liegen im
 Schlüsselbund.</p>

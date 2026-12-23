@@ -229,6 +229,8 @@ pub struct OwnMeta {
     pub group: String,
     pub party: String,
     pub place: String,
+    /// Zusatzhardware, durch Komma getrennt (siehe [`crate::db::REQUIRES`]); leer = keine.
+    pub requires: String,
     /// Mehrere markierte Spiele auf einmal: leere Felder lassen die vorhandenen Angaben jedes Spiels stehen, statt sie zu
     /// löschen (der Dialog startet dann leer – sonst gingen Texte und Genres aller markierten Spiele verloren, und die
     /// leeren Einträge würden als „eigene Angaben“ eingesandt).
@@ -255,13 +257,13 @@ pub fn save_own(conn: &Connection, sha1s: &[String], m: &OwnMeta, fresh: bool) -
         let game_id = existing.as_ref().and_then(|(_, id)| id.clone());
         let mut m = m.clone();
         if m.keep_empty && existing.is_some() {
-            let old: [Option<String>; 12] = conn.query_row(
+            let old: [Option<String>; 13] = conn.query_row(
                 "SELECT title, synopsis, year, publisher, developer, genres, players, synopsis_en, kind, grp, party,
-                        CAST(place AS TEXT) FROM metadata WHERE sha1 = ?",
+                        CAST(place AS TEXT), requires FROM metadata WHERE sha1 = ?",
                 [sha1],
                 |r| {
                     Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?,
-                        r.get(8)?, r.get(9)?, r.get(10)?, r.get(11)?])
+                        r.get(8)?, r.get(9)?, r.get(10)?, r.get(11)?, r.get(12)?])
                 },
             )?;
             let fields = [
@@ -277,6 +279,7 @@ pub fn save_own(conn: &Connection, sha1s: &[String], m: &OwnMeta, fresh: bool) -
                 &mut m.group,
                 &mut m.party,
                 &mut m.place,
+                &mut m.requires,
             ];
             for (f, o) in fields.into_iter().zip(old) {
                 if f.trim().is_empty() || (f.as_str() == "game" && o.is_some()) {
@@ -302,8 +305,8 @@ pub fn save_own(conn: &Connection, sha1s: &[String], m: &OwnMeta, fresh: bool) -
         conn.execute(
             "INSERT OR REPLACE INTO metadata(sha1, provider, status, game_id, title, synopsis, year, publisher,
                                              developer, genres, players, rating, fetched_at, synopsis_en,
-                                             kind, grp, party, place)
-             VALUES(?, ?, 'ok', ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)",
+                                             kind, grp, party, place, requires)
+             VALUES(?, ?, 'ok', ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)",
             params![
                 sha1,
                 provider,
@@ -320,7 +323,8 @@ pub fn save_own(conn: &Connection, sha1s: &[String], m: &OwnMeta, fresh: bool) -
                 crate::db::normalize_kind(&m.kind),
                 opt(&m.group),
                 opt(&m.party),
-                m.place.trim().parse::<i64>().ok().filter(|&p| (1..=999).contains(&p))
+                m.place.trim().parse::<i64>().ok().filter(|&p| (1..=999).contains(&p)),
+                crate::db::normalize_requires(&m.requires)
             ],
         )?;
     }
@@ -782,6 +786,10 @@ pub fn copy_meta(conn: &Connection, from: &str, to: &[String]) -> Result<()> {
              VALUES(?, ?, 'ok', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             params![sha1, provider, game_id, title, synopsis, year, publisher, developer, genres, players, rating, now(), synopsis_en,
                     kind, group, party, place],
+        )?;
+        tx.execute(
+            "UPDATE metadata SET requires = (SELECT requires FROM metadata WHERE sha1 = ?1) WHERE sha1 = ?2",
+            params![from, sha1],
         )?;
         store_media_rows(&tx, sha1, &media)?;
         tx.execute("DELETE FROM ungrouped WHERE sha1 = ?", [sha1])?;

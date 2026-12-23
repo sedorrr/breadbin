@@ -132,7 +132,32 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 #list tbody tr:hover { background: var(--row-hover); }
 #list tbody tr.selected { background: var(--row-sel); }
 #list td.num { text-align: right; font-variant-numeric: tabular-nums; }
+#sid-list { width: 100%; border-collapse: collapse; }
+#sid-list th {
+  position: sticky; top: 0; background: var(--bg); text-align: left;
+  font-size: 12px; color: var(--muted); font-weight: 600; padding: 6px 10px; border-bottom: 1px solid var(--line);
+}
+#sid-list th[data-ssort] { cursor: pointer; user-select: none; }
+#sid-list td { padding: 5px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 320px; }
+#sid-list tbody tr { cursor: pointer; }
+#sid-list tbody tr:hover { background: var(--row-hover); }
+#sid-list tbody tr.selected { background: var(--row-sel); }
+#sid-list td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.mode-switch { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; flex: none; }
+.mode-switch button { border: 0; border-radius: 0; background: transparent; padding: 4px 10px; }
+.mode-switch button.on { background: var(--row-sel); font-weight: 600; }
+.tunes { border-collapse: collapse; width: 100%; margin: 0 0 14px; font-size: 13px; }
+.tunes td { padding: 3px 6px; border-bottom: 1px solid var(--line); }
+.tunes td.num { text-align: right; font-variant-numeric: tabular-nums; width: 1%; white-space: nowrap; }
+.tunes tr.start td:first-child { font-weight: 700; }
+pre.stil { white-space: pre-wrap; font-size: 12px; margin: 0 0 8px; }
+.sid-doc { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+.sid-doc > div { flex: 1; min-width: 0; }
+.sid-doc-path { word-break: break-all; }
 .kind-badge { margin-left: 4px; font-weight: 500; }
+.req-badge { margin-left: 4px; font-weight: 500; white-space: nowrap; }
+fieldset.own-req { display: flex; flex-wrap: wrap; gap: 4px 14px; border: 1px solid var(--line, #ccc); border-radius: 6px; padding: 4px 10px 6px; margin: 6px 0; }
+fieldset.own-req legend { font-size: 0.9em; padding: 0 4px; }
 .badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 4px; background: var(--row-sel); }
 #empty { color: var(--muted); padding: 24px 16px; }
 
@@ -597,3 +622,7 @@ body.help-page { display: block; overflow: auto; }
 .plugin-help code { font-size: 0.92em; }
 .plugin-help a { color: var(--accent); }
 .plugin-guide h2, .plugin-guide h3, .plugin-guide h4, .plugin-guide h5 { margin: 14px 0 4px; font-size: 14px; }
+
+/* Umschalter Spiele / SID-Musik: ausgeblendete Zeilen und Felder der Werkzeugleiste wirklich ausblenden. */
+#toolbar [hidden], #list-wrap table[hidden] { display: none !important; }
+#add-menu .menu { min-width: 250px; }

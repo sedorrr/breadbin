@@ -229,12 +229,14 @@ pub fn open(path: &Path) -> Result<Connection> {
         )
     })?;
     init(&conn)?;
+    crate::sid::attach(&conn, Some(&crate::sid::db_path_for(path)))?;
     Ok(conn)
 }
 
 pub fn open_in_memory() -> Result<Connection> {
     let conn = Connection::open_in_memory()?;
     init(&conn)?;
+    crate::sid::attach(&conn, None)?;
     Ok(conn)
 }
 
@@ -258,6 +260,39 @@ pub fn normalize_platform(platform: &str) -> Option<&'static str> {
         return Some(DEFAULT_PLATFORM);
     }
     PLATFORMS.iter().copied().find(|x| *x == p)
+}
+
+/// Zusatzhardware, die ein Inhalt braucht (Spalte `metadata.requires`, Feld `requires` im Austauschformat), in fester
+/// Reihenfolge: `ultimate` = läuft nur auf dem Ultimate (Ultimate 64 Elite I/II, C64 Ultimate, 1541 Ultimate II+) aus
+/// anderen Gründen (z. B. Ultimate-DOS), `ultimate_audio`, `upic`, `reu` = REU (Standardgröße), `reu16m` = REU mit 16 MB.
+/// Seit 0.9.10.
+pub const REQUIRES: [&str; 5] = ["ultimate", "ultimate_audio", "upic", "reu", "reu16m"];
+
+/// Merkmale, die nur der Ultimate erfüllt (Emulatoren und andere Geräte nicht).
+pub const ULTIMATE_ONLY: [&str; 3] = ["ultimate", "ultimate_audio", "upic"];
+
+/// Zusatzhardware zum Speichern: Werte durch Komma oder Leerzeichen getrennt; Unbekanntes fällt weg (ältere Fassungen
+/// lesen so Einträge neuerer), doppelte ebenfalls, `reu16m` schließt `reu` ein. Leer → `None`.
+pub fn normalize_requires(list: &str) -> Option<String> {
+    let given: Vec<String> = list
+        .split([',', ' ', ';'])
+        .map(|x| x.trim().to_ascii_lowercase().replace('-', "_"))
+        .filter(|x| !x.is_empty())
+        .collect();
+    let has = |x: &str| given.iter().any(|g| g == x);
+    let out: Vec<&str> = REQUIRES
+        .iter()
+        .copied()
+        .filter(|r| has(r) && !(*r == "reu" && has("reu16m")))
+        .collect();
+    (!out.is_empty()).then(|| out.join(","))
+}
+
+/// Braucht dieser Inhalt den Ultimate (Liste wie in `metadata.requires`)?
+pub fn needs_ultimate(requires: &str) -> bool {
+    requires
+        .split(',')
+        .any(|r| ULTIMATE_ONLY.contains(&r.trim()))
 }
 
 /// Arten von Einträgen (Feld `kind` im Austauschformat). Gespeichert wird `NULL` für Spiele.
@@ -319,6 +354,14 @@ fn migrate(conn: &Connection) -> Result<()> {
     if !has_column("sources", "quick")? {
         conn.execute_batch("ALTER TABLE sources ADD COLUMN quick INTEGER NOT NULL DEFAULT 0")?;
     }
+    // SID-Musik einlesen (seit 0.9.10; die SIDs selbst stehen in der eigenen Datei, siehe crate::sid).
+    if !has_column("sources", "sids")? {
+        conn.execute_batch("ALTER TABLE sources ADD COLUMN sids INTEGER NOT NULL DEFAULT 0")?;
+    }
+    // Spiele einlesen (seit 0.9.10; aus = reine SID-Quelle, etwa eine HVSC).
+    if !has_column("sources", "games")? {
+        conn.execute_batch("ALTER TABLE sources ADD COLUMN games INTEGER NOT NULL DEFAULT 1")?;
+    }
     // Plattform (vorbereitet seit 0.9.9): alles Bisherige ist C64.
     if !has_column("contents", "platform")? {
         conn.execute_batch("ALTER TABLE contents ADD COLUMN platform TEXT NOT NULL DEFAULT 'c64'")?;
@@ -341,6 +384,10 @@ fn migrate(conn: &Connection) -> Result<()> {
              ALTER TABLE metadata ADD COLUMN party TEXT;
              ALTER TABLE metadata ADD COLUMN place INTEGER;",
         )?;
+    }
+    // Zusatzhardware (seit 0.9.10), siehe REQUIRES.
+    if !has_column("metadata", "requires")? {
+        conn.execute_batch("ALTER TABLE metadata ADD COLUMN requires TEXT")?;
     }
     if !has_column("plugin_values", "sort")? {
         conn.execute_batch("ALTER TABLE plugin_values ADD COLUMN sort TEXT")?;
@@ -408,12 +455,19 @@ pub struct Source {
     /// Schnellscan: Dateien mit gleichem Namen und gleicher Größe wie in einer anderen Quelle
     /// werden übernommen statt gelesen.
     pub quick: bool,
+    /// SID-Musik einlesen (eigene Datei, siehe [`crate::sid`]).
+    pub sids: bool,
+    /// Zahl der eingelesenen SIDs dieser Quelle.
+    pub sid_files: i64,
+    /// Spiele einlesen (aus = nur SID-Musik).
+    pub games: bool,
 }
 
 pub fn list_sources(conn: &Connection) -> Result<Vec<Source>> {
     let mut st = conn.prepare(
         "SELECT s.id, s.kind, s.label, s.location, s.last_scan,
-                (SELECT COUNT(*) FROM files f WHERE f.source_id = s.id), s.quick
+                (SELECT COUNT(*) FROM files f WHERE f.source_id = s.id), s.quick, s.sids,
+                (SELECT COUNT(*) FROM sid.sid_files sf WHERE sf.source_id = s.id), s.games
          FROM sources s ORDER BY s.label COLLATE NOCASE",
     )?;
     let rows = st.query_map([], |r| {
@@ -425,6 +479,9 @@ pub fn list_sources(conn: &Connection) -> Result<Vec<Source>> {
             last_scan: r.get(4)?,
             files: r.get(5)?,
             quick: r.get(6)?,
+            sids: r.get(7)?,
+            sid_files: r.get(8)?,
+            games: r.get(9)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -509,7 +566,24 @@ pub fn set_source_quick(conn: &Connection, id: i64, quick: bool) -> Result<()> {
     Ok(())
 }
 
+/// Spiele dieser Quelle einlesen (Standard) oder nicht (nur SID-Musik). Ausgeschaltet fallen die Spiele
+/// dieser Quelle beim nächsten Scan weg.
+pub fn set_source_games(conn: &Connection, id: i64, on: bool) -> Result<()> {
+    conn.execute("UPDATE sources SET games = ? WHERE id = ?", params![on, id])?;
+    Ok(())
+}
+
+/// SID-Musik dieser Quelle einlesen (ab dem nächsten Scan) oder vergessen.
+pub fn set_source_sids(conn: &Connection, id: i64, on: bool) -> Result<()> {
+    conn.execute("UPDATE sources SET sids = ? WHERE id = ?", params![on, id])?;
+    if !on {
+        crate::sid::forget_source(conn, id)?;
+    }
+    Ok(())
+}
+
 pub fn remove_source(conn: &Connection, id: i64) -> Result<()> {
+    crate::sid::forget_source(conn, id)?;
     conn.execute("DELETE FROM files WHERE source_id = ?", [id])?;
     conn.execute("DELETE FROM sources WHERE id = ?", [id])?;
     remove_orphans(conn)?;
@@ -548,6 +622,8 @@ pub struct GameRow {
     pub launch_count: i64,
     /// Art des Eintrags (`demo`, `intro` …); `None` = Spiel.
     pub kind: Option<String>,
+    /// Zusatzhardware (`ultimate,reu16m` …, siehe [`REQUIRES`]); `None` = läuft auf jedem C64.
+    pub requires: Option<String>,
     /// Spielnummer bei ScreenScraper, wenn bekannt.
     pub game_id: Option<String>,
     /// Beim Zusammenfassen: alle Inhalte dieses Spiels, dieser zuerst; sonst nur dieser.
@@ -586,7 +662,8 @@ const ROW_SELECT: &str =
                 (SELECT n.rating FROM notes n WHERE n.sha1 = c.sha1),
                 (SELECT n.done FROM notes n WHERE n.sha1 = c.sha1),
                 (SELECT COUNT(*) FROM launches l WHERE l.sha1 = c.sha1),
-                CASE WHEN m.status = 'ok' THEN m.kind END
+                CASE WHEN m.status = 'ok' THEN m.kind END,
+                CASE WHEN m.status = 'ok' THEN m.requires END
          FROM files f JOIN contents c ON c.sha1 = f.sha1 LEFT JOIN metadata m ON m.sha1 = c.sha1";
 
 fn game_row(r: &rusqlite::Row) -> rusqlite::Result<GameRow> {
@@ -619,6 +696,7 @@ fn game_row(r: &rusqlite::Row) -> rusqlite::Result<GameRow> {
         last_launched: r.get(12)?,
         launch_count: r.get(19)?,
         kind: r.get(20)?,
+        requires: r.get(21)?,
         game_id: r.get(13)?,
         ungrouped: r.get(14)?,
         disk,
@@ -659,6 +737,9 @@ pub struct Search {
     pub without_meta: bool,
     /// Art: leer = alle, `game` = Spiele (auch Einträge ohne Angaben), sonst genau diese Art.
     pub kind: String,
+    /// Zusatzhardware: leer = alle, `ultimate` = nur auf dem Ultimate, `reu` = braucht eine REU, `none` = ohne
+    /// Zusatzhardware.
+    pub requires: String,
     /// Spalte: title, year, publisher, genre, format, locations, `p:<plugin>/<spalte>` für eine
     /// Plugin-Spalte (sonst title).
     pub sort: String,
@@ -753,6 +834,12 @@ pub fn search_with(conn: &Connection, s: &Search) -> Result<Vec<GameRow>> {
            -- ?15/?16 (Plugin-Spalte) braucht nur die Sortierung; hier stehen sie, damit die Zahl
            -- der Parameter immer passt.
            AND ?15 IS NOT NULL AND ?16 IS NOT NULL
+           AND (?17 = ''
+                OR (?17 = 'none' AND (m.requires IS NULL OR COALESCE(m.status, '') <> 'ok'))
+                OR (m.status = 'ok' AND ((?17 = 'ultimate' AND (instr(',' || m.requires || ',', ',ultimate,') > 0
+                                              OR instr(',' || m.requires || ',', ',ultimate_audio,') > 0
+                                              OR instr(',' || m.requires || ',', ',upic,') > 0))
+                                         OR (?17 = 'reu' AND instr(',' || m.requires, ',reu') > 0))))
          GROUP BY c.sha1
          HAVING (?5 = 0 OR COUNT(*) > 1)
          ORDER BY ({sort} IS NULL OR {sort} = ''), {sort} COLLATE NOCASE {dir}, 2 COLLATE NOCASE, c.format
@@ -778,7 +865,8 @@ pub fn search_with(conn: &Connection, s: &Search) -> Result<Vec<GameRow>> {
             s.without_meta as i64,
             s.kind,
             pv_plugin,
-            pv_key
+            pv_key,
+            s.requires
         ],
         game_row,
     )?;
@@ -797,6 +885,7 @@ pub fn search_with(conn: &Connection, s: &Search) -> Result<Vec<GameRow>> {
         || s.recent
         || s.most_launched
         || (!s.kind.is_empty() && s.kind != "game")
+        || !s.requires.is_empty()
         || s.shareable
         || s.list_id.is_some()
         || s.only_damaged;
@@ -1287,6 +1376,8 @@ pub struct Meta {
     pub group: Option<String>,
     pub party: Option<String>,
     pub place: Option<i64>,
+    /// Zusatzhardware (siehe [`REQUIRES`]).
+    pub requires: Option<String>,
     /// Herkunft (nur Gemeinschaftsangaben), älteste zuerst.
     pub history: Vec<HistoryEntry>,
 }
@@ -1305,7 +1396,7 @@ pub fn details(conn: &Connection, sha1: &str) -> Result<Details> {
     let meta = conn
         .query_row(
             "SELECT provider, status, game_id, title, synopsis, developer, players, rating, fetched_at, synopsis_en,
-                    history, kind, grp, party, place
+                    history, kind, grp, party, place, requires
              FROM metadata WHERE sha1 = ?",
             [sha1],
             |r| {
@@ -1324,6 +1415,7 @@ pub fn details(conn: &Connection, sha1: &str) -> Result<Details> {
                     group: r.get(12)?,
                     party: r.get(13)?,
                     place: r.get(14)?,
+                    requires: r.get(15)?,
                     history: r
                         .get::<_, Option<String>>(10)?
                         .and_then(|s| serde_json::from_str(&s).ok())

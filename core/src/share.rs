@@ -128,6 +128,17 @@ pub struct SharedGame {
     /// gleich bleiben. Andere Werte nimmt erst eine Fassung an, die die Plattform kennt ([`crate::db::PLATFORMS`]).
     #[serde(skip_serializing_if = "is_empty")]
     pub platform: String,
+    /// Zusatzhardware (seit 0.9.10, Werte siehe [`crate::db::REQUIRES`]); fehlt, wenn keine nötig ist – so bleiben
+    /// Fingerabdruck und Dateien aller bisherigen Einträge gleich. Unbekannte Werte überliest das Einlesen.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub requires: Vec<String>,
+}
+
+/// Zusatzhardware aus der Datenbank (`ultimate,reu16m`) als Liste fürs Austauschformat.
+fn requires_list(s: Option<&str>) -> Vec<String> {
+    s.and_then(crate::db::normalize_requires)
+        .map(|r| r.split(',').map(str::to_string).collect())
+        .unwrap_or_default()
 }
 
 /// Plattform fürs Austauschformat: C64 bleibt leer.
@@ -227,7 +238,7 @@ fn shareable_where(conn: &Connection, only: Option<&str>) -> Result<Vec<Shareabl
     let mut st = conn.prepare(
         "SELECT c.sha1, c.md5, c.crc32, c.size, c.format, m.title, m.year, m.publisher, m.developer,
                 m.genres, m.players, m.synopsis, m.game_id, m.synopsis_en, m.kind, m.grp, m.party, m.place,
-                c.platform
+                c.platform, m.requires
          FROM metadata m JOIN contents c ON c.sha1 = m.sha1
          WHERE m.provider = ?1 AND m.status = 'ok' AND (?2 IS NULL OR m.sha1 = ?2)
          ORDER BY c.sha1",
@@ -261,6 +272,7 @@ fn shareable_where(conn: &Connection, only: Option<&str>) -> Result<Vec<Shareabl
                     .get::<_, Option<i64>>(17)?
                     .and_then(|p| u32::try_from(p).ok()),
                 platform: platform_field(&opt(r.get(18)?)),
+                requires: requires_list(r.get::<_, Option<String>>(19)?.as_deref()),
                 ..texts_fields(opt(r.get(11)?), opt(r.get(13)?))
             })
         })?
@@ -410,6 +422,8 @@ pub struct Compare {
     place: Option<u32>,
     #[serde(skip_serializing_if = "String::is_empty")]
     platform: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    requires: Vec<String>,
     images: BTreeMap<String, String>,
 }
 
@@ -431,6 +445,7 @@ impl Compare {
             party: t(&g.party),
             place: g.place,
             platform: platform_field(&g.platform),
+            requires: requires_list(Some(&g.requires.join(","))),
             images,
         }
     }
@@ -475,6 +490,7 @@ impl Compare {
             && f(&self.party, &other.party)
             && (self.place.is_none() || self.place == other.place)
             && self.platform == other.platform
+            && (self.requires.is_empty() || self.requires == other.requires)
             && self
                 .images
                 .iter()
@@ -1435,7 +1451,10 @@ fn check_game(g: &SharedGame) -> Result<()> {
         tr!("ungültige Art {}", "invalid kind {}", g.kind)
     );
     ensure!(
-        g.group.chars().count() <= 200 && g.party.chars().count() <= 200,
+        g.group.chars().count() <= 200
+            && g.party.chars().count() <= 200
+            && g.requires.len() <= 10
+            && g.requires.iter().all(|r| r.len() <= 30),
         tr!("Gruppe oder Party zu lang", "group or party too long")
     );
     ensure!(
@@ -1521,7 +1540,7 @@ fn fill_own(
             publisher = COALESCE(NULLIF(TRIM(publisher), ''), ?6), developer = COALESCE(NULLIF(TRIM(developer), ''), ?7),
             genres = COALESCE(NULLIF(TRIM(genres), ''), ?8), players = COALESCE(NULLIF(TRIM(players), ''), ?9),
             grp = COALESCE(NULLIF(TRIM(grp), ''), ?10), party = COALESCE(NULLIF(TRIM(party), ''), ?11),
-            place = COALESCE(place, ?12)
+            place = COALESCE(place, ?12), requires = COALESCE(NULLIF(TRIM(requires), ''), ?13)
          WHERE sha1 = ?1",
         params![
             g.sha1,
@@ -1535,7 +1554,8 @@ fn fill_own(
             opt(&g.players),
             opt(&g.group),
             opt(&g.party),
-            g.place
+            g.place,
+            crate::db::normalize_requires(&g.requires.join(","))
         ],
     )?;
     let have: std::collections::HashSet<&str> = own.1.iter().map(|(k, _)| k.as_str()).collect();
@@ -1674,8 +1694,8 @@ pub fn import_with(
             tx.execute(
                 "INSERT OR REPLACE INTO metadata(sha1, provider, status, game_id, title, synopsis, year, publisher,
                                                  developer, genres, players, rating, fetched_at, synopsis_en, history,
-                                                 kind, grp, party, place)
-                 VALUES(?, ?, 'ok', ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)",
+                                                 kind, grp, party, place, requires)
+                 VALUES(?, ?, 'ok', ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)",
                 params![
                     g.sha1,
                     PROVIDER_SHARED,
@@ -1693,7 +1713,8 @@ pub fn import_with(
                     crate::db::normalize_kind(&g.kind),
                     opt(&g.group),
                     opt(&g.party),
-                    g.place
+                    g.place,
+                    crate::db::normalize_requires(&g.requires.join(","))
                 ],
             )?;
             for (kind, data, ext) in images {
@@ -1943,6 +1964,94 @@ mod tests {
         assert_eq!(db::normalize_platform(""), Some("c64"));
         assert_eq!(db::normalize_platform(" C64 "), Some("c64"));
         assert_eq!(db::normalize_platform("vc20"), None);
+    }
+
+    #[test]
+    fn zusatzhardware() {
+        let (dir, conn) = library(&["eigen.prg", "normal.prg"]);
+        let media = dir.path().join("media");
+        let own = sha1_of(&conn, "eigen");
+        let normal = sha1_of(&conn, "normal");
+        let save = |sha: &str, req: &str| {
+            let m = metadata::OwnMeta {
+                title: "Summer Run".into(),
+                requires: req.into(),
+                ..Default::default()
+            };
+            metadata::save_own(&conn, &[sha.to_string()], &m, false).unwrap();
+        };
+        save(&own, "REU, upic reu16m kaffeemaschine");
+        save(&normal, "");
+        let stored: Option<String> = conn
+            .query_row(
+                "SELECT requires FROM metadata WHERE sha1 = ?",
+                [&own],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            stored.as_deref(),
+            Some("upic,reu16m"),
+            "feste Reihenfolge, reu in reu16m"
+        );
+        // Mehrfach-Bearbeiten mit leerem Feld lässt den Wert stehen.
+        let m = metadata::OwnMeta {
+            year: "2026".into(),
+            keep_empty: true,
+            ..Default::default()
+        };
+        metadata::save_own(&conn, std::slice::from_ref(&own), &m, false).unwrap();
+        let d = db::details(&conn, &own).unwrap();
+        assert_eq!(d.meta.unwrap().requires.as_deref(), Some("upic,reu16m"));
+        assert_eq!(d.row.requires.as_deref(), Some("upic,reu16m"));
+        // Filter
+        let find = |req: &str| -> Vec<String> {
+            let mut v: Vec<String> = db::search_with(
+                &conn,
+                &db::Search {
+                    requires: req.into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+            .into_iter()
+            .map(|r| r.sha1)
+            .collect();
+            v.sort();
+            v
+        };
+        assert_eq!(find("ultimate"), vec![own.clone()]);
+        assert_eq!(find("reu"), vec![own.clone()]);
+        assert_eq!(find("none"), vec![normal.clone()]);
+        assert_eq!(find("").len(), 2);
+        // Austauschformat: Feld nur, wenn etwas nötig ist.
+        let sh = shareable(&conn).unwrap();
+        let get = |sha: &str| sh.iter().find(|x| x.0.sha1 == sha).unwrap().clone();
+        assert_eq!(get(&own).0.requires, vec!["upic", "reu16m"]);
+        let json = serde_json::to_string(&get(&normal).0).unwrap();
+        assert!(!json.contains("requires"), "{json}");
+        // Rundweg; unbekannte Werte überliest das Einlesen.
+        let out = dir.path().join("teilen.zip");
+        export(&conn, &media, &out, "Breadbin test").unwrap();
+        let (dir2, mut conn2) = library(&["eigen.prg"]);
+        let r = import(&mut conn2, &dir2.path().join("media"), &out).unwrap();
+        assert_eq!(r.errors.len(), 0, "{:?}", r.errors);
+        let got: Option<String> = conn2
+            .query_row(
+                "SELECT requires FROM metadata WHERE sha1 = ?",
+                [&own],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(got.as_deref(), Some("upic,reu16m"));
+        let future = SharedGame {
+            requires: vec!["turbo_chameleon".into()],
+            ..get(&own).0
+        };
+        assert!(check_game(&future).is_ok());
+        assert!(db::needs_ultimate("reu16m,upic"));
+        assert!(!db::needs_ultimate("reu"));
+        assert_eq!(db::normalize_requires(" ,"), None);
     }
 
     #[test]

@@ -22,6 +22,8 @@ pub mod scan;
 pub mod screenscraper;
 pub mod screenshot;
 pub mod share;
+pub mod sid;
+pub mod sidprg;
 pub mod teensyrom;
 pub mod update;
 pub mod vicemon;

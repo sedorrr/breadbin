@@ -57,6 +57,10 @@ pub struct Progress {
     pub removed_files: Vec<String>,
     /// Erster Scan dieser Quelle – dann ist alles neu, eine Liste wäre nur lang.
     pub first_scan: bool,
+    /// Davon gelesene SID-Dateien (eigene Datei, siehe crate::sid).
+    pub sids: u64,
+    /// Meldungen zu den HVSC-Begleitdateien (Songlängen, STIL).
+    pub notes: Vec<String>,
     pub errors: Vec<String>,
     pub current: String,
     pub cancelled: bool,
@@ -250,7 +254,7 @@ fn quick_map(conn: &Connection, source_id: i64) -> Result<QuickMap> {
     Ok(map)
 }
 
-trait ReadSeek: Read + Seek {}
+pub trait ReadSeek: Read + Seek {}
 impl<T: Read + Seek> ReadSeek for T {}
 
 /// Trägt eine Datei ein; ZIP-Archive werden nach C64-Dateien durchsucht.
@@ -267,9 +271,38 @@ fn scan_item(
     scan_id: i64,
     progress: &mut Progress,
     quick: Option<&QuickMap>,
+    sids: bool,
+    games: bool,
     open: &mut dyn FnMut(u64) -> Result<Box<dyn ReadSeek>>,
 ) -> Result<u64> {
     let (stem, ext) = stem_and_ext(rel);
+    // SID-Musik: eigene Datei (crate::sid), nur mit Häkchen an der Quelle.
+    if ext.eq_ignore_ascii_case("sid") {
+        if !sids {
+            return Ok(0);
+        }
+        return match crate::sid::scan_file(conn, source_id, rel, fsize, fmtime, scan_id, open)? {
+            crate::sid::ScanOutcome::Unchanged => {
+                progress.unchanged += 1;
+                Ok(0)
+            }
+            outcome => {
+                if matches!(outcome, crate::sid::ScanOutcome::Added) {
+                    progress.added += 1;
+                    if progress.added_files.len() < MAX_LISTED {
+                        progress.added_files.push(rel.to_string());
+                    }
+                } else {
+                    progress.changed += 1;
+                }
+                progress.sids += 1;
+                Ok(1)
+            }
+        };
+    }
+    if !games {
+        return Ok(0);
+    }
     let is_zip = ext.eq_ignore_ascii_case("zip");
     let Some(format) = formats::format_for_ext(ext).or(is_zip.then_some("ZIP")) else {
         return Ok(0);
@@ -400,6 +433,8 @@ struct Run<'a> {
     scan_id: i64,
     since_commit: u64,
     quick: Option<QuickMap>,
+    sids: bool,
+    games: bool,
     p: Progress,
 }
 
@@ -415,13 +450,16 @@ impl<'a> Run<'a> {
             None
         };
         conn.execute_batch("BEGIN")?;
-        let first_scan = db::get_source(conn, source_id)?.last_scan.is_none();
+        let source = db::get_source(conn, source_id)?;
+        let first_scan = source.last_scan.is_none();
         Ok(Run {
             conn,
             source_id,
             scan_id: now_ms().max(last + 1),
             since_commit: 0,
             quick,
+            sids: source.sids,
+            games: source.games,
             p: Progress {
                 first_scan,
                 ..Progress::default()
@@ -447,6 +485,8 @@ impl<'a> Run<'a> {
             self.scan_id,
             &mut self.p,
             self.quick.as_ref(),
+            self.sids,
+            self.games,
             open,
         ) {
             Ok(n) => self.p.read += n,
@@ -470,8 +510,9 @@ impl<'a> Run<'a> {
                 .query_map(params![self.source_id, self.scan_id], |r| r.get(0))?
                 .collect::<rusqlite::Result<_>>()?;
             drop(st);
-            self.p.removed = gone.len() as u64;
-            self.p.removed_files = gone.into_iter().take(MAX_LISTED).collect();
+            let gone_sids = crate::sid::finish_scan(self.conn, self.source_id, self.scan_id)?;
+            self.p.removed = (gone.len() + gone_sids.len()) as u64;
+            self.p.removed_files = gone.into_iter().chain(gone_sids).take(MAX_LISTED).collect();
             self.conn.execute(
                 "DELETE FROM files WHERE source_id = ? AND seen <> ?",
                 params![self.source_id, self.scan_id],
@@ -522,7 +563,15 @@ pub fn scan_local(
             root.display()
         ));
     }
+    // HVSC in der Quelle: Songlängen und STIL mitlesen (von Hand gewählte Pfade haben Vorrang); vor dem Scan,
+    // weil das Einlesen eine eigene Transaktion braucht.
+    let notes = if source.sids {
+        crate::sid::refresh_docs(conn, Some(root), false)
+    } else {
+        Vec::new()
+    };
     let mut run = Run::begin(conn, source_id)?;
+    run.p.notes = notes;
 
     let walker = WalkDir::new(root)
         .follow_links(false)

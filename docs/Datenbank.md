@@ -8,7 +8,7 @@ Breadbin speichert die Bibliothek in einer SQLite-Datei `spiele.sqlite` im Daten
 daneben im Ordner `media/`, Kopien für den Emulator in `emulator/`.
 
 Die Datenbank ist Arbeitsspeicher der App, keine Schnittstelle: Zum Weitergeben gibt es das Austauschformat
-(`Austauschformat.md`), zum Sichern „Bibliothek sichern …“ (ZIP mit Datenbank und Bildern).
+(`Austauschformat.md`), zum Sichern „Bibliothek sichern …“ (ZIP mit Datenbank, SID-Datei und Bildern).
 
 ## Version des Aufbaus
 
@@ -32,7 +32,7 @@ Die Datenbank ist Arbeitsspeicher der App, keine Schnittstelle: Zum Weitergeben 
 | `contents` | je Inhalt (Spieldatei, bei ZIP das ausgepackte Abbild) Prüfsummen, Größe, Format, Name im Abbild, technische Angabe (`detail`, deutsch gespeichert), Plattform (`platform`, Standard `c64`; vorbereitet seit 0.9.9, freigeschaltet ist nur der C64 – mit der ersten weiteren Plattform steigt die Datenbank-Version) |
 | `entries` | Verzeichnis eines Abbilds (Dateinamen auf der Diskette) |
 | `files` | Fundorte: Quelle, Pfad, ZIP-Mitglied, Titel/Jahr/Herausgeber aus dem Dateinamen, Ordner für Diskettenreihen |
-| `metadata` | Angaben je Inhalt: `provider` (`screenscraper`, `own`, `own:edited`, `shared`), Status, Titel, Jahr, Genres, Beschreibung DE/EN, Art (`kind`, NULL = Spiel), Gruppe (`grp`), Party, Platz, Herkunft `history` (JSON, nur Gemeinschaftsangaben) … |
+| `metadata` | Angaben je Inhalt: `provider` (`screenscraper`, `own`, `own:edited`, `shared`), Status, Titel, Jahr, Genres, Beschreibung DE/EN, Art (`kind`, NULL = Spiel), Gruppe (`grp`), Party, Platz, Zusatzhardware (`requires`, z. B. `upic,reu16m`, seit 0.9.10), Herkunft `history` (JSON, nur Gemeinschaftsangaben) … |
 | `media` | Bilder je Inhalt (`sstitle`, `ss`, `ss2`–`ss4`, `box-2D`) → Datei in `media/` |
 | `settings` | Einstellungen als Schlüssel/Wert |
 | `favorites`, `notes` | Favoriten; Bewertung 0–5, „durchgespielt“, Notiz |
@@ -46,6 +46,22 @@ Die Datenbank ist Arbeitsspeicher der App, keine Schnittstelle: Zum Weitergeben 
 
 Schlüssel für Spiele ist überall die SHA-1 des Inhalts, nicht eine laufende Nummer – so überstehen eigene Angaben,
 Listen und Bewertungen einen Neuscan.
+
+## SID-Musik (eigene Datei, seit 0.9.10)
+
+SIDs stehen in `spiele.sids.sqlite` neben der Spieledatenbank; Breadbin hängt sie beim Öffnen als Schema `sid` an
+(`ATTACH`). Sie gehören zur Bibliothekssicherung, aber nie ins Austauschformat; die Spieledatenbank merkt sich nur
+das Häkchen je Quelle (`sources.sids`) und von Hand gewählte Begleitdateien (`settings`: `sid_songlengths_path`,
+`sid_stil_path`).
+
+| Tabelle | Inhalt |
+| --- | --- |
+| `sids` | je SID (Schlüssel MD5 der ganzen Datei, wie in den HVSC-Songlängen): SHA-1, Größe, PSID/RSID, Version, Titel, Autor, Released, Jahr, Stücke, Startstück, SID-Modell je Chip, Zahl der Chips, PAL/NTSC |
+| `sid_files` | Fundorte: Quelle, Pfad, Größe, Änderungszeit, MD5 |
+| `sid_lengths` | Länge je Stück in Sekunden (aus `Songlengths.md5`) und HVSC-Pfad aus deren Kommentarzeilen |
+| `sid_stil` | STIL-Eintrag je HVSC-Pfad (Datei oder Ordner) |
+| `sid_favorites` | Favoriten |
+| `sid_meta` | Stand der eingelesenen Begleitdateien (Pfad, Größe, Änderungszeit) |
 
 ---
 
@@ -68,3 +84,9 @@ exchange format (`breadbin-share`, version 1) is versioned separately.
 `settings`, `favorites`, `notes`, `lists`, `list_items`, `emu_game_options`, `ungrouped`, `submitted`, `proposals`,
 `launches`, `devices`. Games are keyed by the SHA-1 of the content everywhere, not by running numbers, so your own
 details, lists and ratings survive a rescan.
+
+**SID music (separate file, since 0.9.10):** SIDs live in `spiele.sids.sqlite` next to the game database, attached as
+schema `sid` when opening (tables `sids`, `sid_files`, `sid_lengths`, `sid_stil`, `sid_favorites`, `sid_meta`, see the
+German table above). They are part of the library backup but never go into the exchange format; the game database
+only keeps the per-source switch (`sources.sids`) and hand-picked companion files (`settings`: `sid_songlengths_path`,
+`sid_stil_path`).

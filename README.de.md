@@ -38,6 +38,10 @@ Breadbin ist mit diesen Projekten geprüft:
 - Fassungen desselben Spiels (D64, CRT, Cracks …) als eine Zeile; Filter, Favoriten, „Zuletzt gestartet“,
   sortierbare Spalten, Ausfuhr als CSV
 - Eigene Listen, Bewertung, „durchgespielt“ und Notizen je Spiel; ganze Bibliothek sichern und zurückspielen
+- Spiele kennzeichnen, die Zusatzhardware brauchen (nur Ultimate, Ultimate Audio, UPIC, REU) – Schild, Filter und
+  Rückfrage vor dem Start anderswo
+- **SID-Musik (freiwillig, nur lokal):** auch SID-Dateien einlesen, etwa die HVSC – eigene Ansicht mit Suche, Favoriten,
+  HVSC-Songlängen und STIL; abspielen auf Ultimate, BMC64, BMX, TeensyROM oder in VICE. SIDs werden nie eingesandt.
 
 **Beschreibungen und Bilder**
 - **Eigene Angaben gehen vor:** Titel, Jahr, Herausgeber, Entwickler, Genre, Spieler, Beschreibung und

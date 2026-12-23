@@ -33,7 +33,14 @@
       <div class="section-head">
         <button class="fold" aria-expanded="true"><span class="chev">▾</span><h2>Quellen</h2><span class="count" id="sources-count"></span></button>
         <button id="btn-scan-all" class="small" title="Alle Quellen nacheinander scannen">Alle scannen</button>
-        <button id="btn-add" class="small icon" title="Ordner oder Netzlaufwerk hinzufügen" aria-label="Ordner oder Netzlaufwerk hinzufügen">＋</button>
+        <details class="row-menu" id="add-menu">
+          <summary title="Ordner oder Netzlaufwerk hinzufügen" aria-label="Ordner oder Netzlaufwerk hinzufügen">＋</summary>
+          <div class="menu">
+            <button type="button" data-add="games" class="strong">Ordner mit Spielen</button>
+            <button type="button" data-add="sids" title="Liest nur die SID-Dateien ein, keine Spiele – etwa für eine HVSC">Ordner mit SID-Musik</button>
+            <button type="button" data-add="both" title="Spiele und SID-Dateien aus demselben Ordner einlesen">Ordner mit Spielen und SID-Musik</button>
+          </div>
+        </details>
       </div>
       <div class="section-body"><ul id="sources" class="rows"></ul></div>
     </section>
@@ -152,6 +159,22 @@
         <button type="button" id="btn-emu-add">Emulator hinzufügen</button>
       </div>
       <p class="meta">{file} steht für die Spieldatei. Die Vorgabe passt für VICE und Denise; bei Spielen mit mehreren Disketten bekommt VICE eine Wechselliste (nächste Diskette: „Fliplist“ im VICE-Menü, meist Alt+N).</p>
+      <h4>SID-Musik (freiwillig)</h4>
+      <p class="meta">SIDs liest Breadbin nur aus Quellen, bei denen im Menü ⋯ „SID-Musik einlesen“ eingeschaltet ist. Sie stehen in einer eigenen Datei, nur auf diesem Rechner, und werden nie eingesandt. Songlängen und STIL liest Breadbin aus einer gescannten HVSC selbst; hier lassen sich die Dateien auch von Hand wählen.</p>
+      <div class="sid-doc" data-kind="lengths">
+        <div><strong>Songlängen</strong> <span class="meta">(Songlengths.md5)</span><div class="meta sid-doc-path"></div></div>
+        <button type="button" class="small" data-sdoc="pick">Wählen …</button>
+        <button type="button" class="small link danger" data-sdoc="clear">Entfernen</button>
+      </div>
+      <div class="sid-doc" data-kind="stil">
+        <div><strong>STIL</strong> <span class="meta">(STIL.txt)</span><div class="meta sid-doc-path"></div></div>
+        <button type="button" class="small" data-sdoc="pick">Wählen …</button>
+        <button type="button" class="small link danger" data-sdoc="clear">Entfernen</button>
+      </div>
+      <div class="emu-buttons">
+        <button type="button" id="btn-sid-reload" title="Songlängen und STIL neu einlesen (gewählte Dateien, sonst aus einer gescannten HVSC)">Neu einlesen</button>
+        <span id="sid-docs-state" class="meta"></span>
+      </div>
       <h4>ScreenScraper (freiwillig)</h4>
       <p class="meta">
         Zusätzliche Beschreibungen, Genres und Bilder von ScreenScraper.fr. Dafür brauchst du ein
@@ -199,6 +222,10 @@
   <main>
     <div id="toolbar">
      <div class="toolbar-row">
+      <div id="mode-switch" class="mode-switch" hidden role="group" aria-label="Ansicht">
+        <button type="button" data-mode="games" class="on">Spiele</button>
+        <button type="button" data-mode="sids" title="SID-Musik aus Quellen mit „SID-Musik einlesen“ – nur auf diesem Rechner, wird nie eingesandt">SID-Musik</button>
+      </div>
       <input id="search" type="search" placeholder="Suchen: Titel, Diskname, Datei im Verzeichnis …" autofocus>
       <label class="check" title="Verschiedene Dateien desselben Spiels (D64, CRT, Cracks …) als eine Zeile zeigen – über die ScreenScraper-Spielnummer und den bereinigten Titel"><input type="checkbox" id="group"> gleiche Spiele zusammenfassen</label>
       <span id="count"></span>
@@ -228,6 +255,12 @@
         <option value="tool">Werkzeuge</option>
         <option value="graphics">Grafik</option>
       </select>
+      <select id="req-filter" title="Zusatzhardware: Spiele nur für den Ultimate, mit REU …">
+        <option value="">Jede Hardware</option>
+        <option value="ultimate">Nur Ultimate</option>
+        <option value="reu">Braucht REU</option>
+        <option value="none">Ohne Zusatzhardware</option>
+      </select>
       <select id="source-filter" title="Nur Einträge aus dieser Quelle"><option value="">Alle Quellen</option></select>
       <label class="check"><input type="checkbox" id="only-meta"> mit Beschreibung</label>
       <label class="check"><input type="checkbox" id="only-dupes"> mehrfach vorhanden</label>
@@ -235,12 +268,23 @@
       <button id="btn-random" class="small" title="Ein zufälliges Spiel aus den aktuellen Treffern zeigen (Taste Z)">Zufallsspiel</button>
       <button id="btn-export" class="small" title="Alle Treffer der aktuellen Suche als CSV-Datei speichern (z. B. für Excel)">Exportieren</button>
      </div>
+     <div class="toolbar-row" id="sid-filters" hidden>
+      <label class="check"><input type="checkbox" id="sid-only-fav"> ★ Favoriten</label>
+      <span class="spacer"></span>
+      <span id="sid-docs-note" class="meta"></span>
+     </div>
     </div>
     <div id="content">
       <div id="list-wrap">
         <table id="list">
           <thead>
             <tr><th class="star-col" title="Favorit"></th><th data-sort="title">Titel</th><th data-sort="year">Jahr</th><th data-sort="publisher">Herausgeber</th><th data-sort="genre">Genre</th><th data-sort="format">Format</th><th>Inhalt</th><th data-sort="locations" title="Anzahl Speicherorte">Orte</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+        <table id="sid-list" hidden>
+          <thead>
+            <tr><th class="star-col" title="Favorit"></th><th data-ssort="title">Titel</th><th data-ssort="author">Autor</th><th data-ssort="year">Jahr</th><th data-ssort="songs" title="Zahl der Stücke (Unterlieder)">Stücke</th><th data-ssort="length" title="Länge des Startstücks (aus den HVSC-Songlängen)">Länge</th><th>SID</th></tr>
           </thead>
           <tbody></tbody>
         </table>
@@ -309,6 +353,8 @@
         Schnellscan: Dateien, die mit gleichem Namen und gleicher Größe schon in einer anderen Quelle
         liegen, von dort übernehmen statt herunterladen. Viel schneller, kann aber bei gleich großen,
         verschiedenen Dateien danebenliegen (etwa ein D64 mit Spielstand). Solche Einträge sind gekennzeichnet.</label>
+      <label class="inline"><input type="checkbox" id="folder-games" checked> Spiele einlesen</label>
+      <label class="inline"><input type="checkbox" id="folder-sids"> SID-Musik einlesen (eigene Ansicht „SID-Musik“, wird nie eingesandt)</label>
       <div class="dialog-buttons">
         <span class="spacer"></span>
         <button type="button" id="folder-close">Abbrechen</button>
@@ -440,6 +486,14 @@
         <label class="own-demo">Party <input id="own-party" autocomplete="off" placeholder="X'2008"></label>
         <label class="own-demo">Platz <input id="own-place" autocomplete="off" inputmode="numeric" placeholder="1"></label>
       </div>
+      <fieldset class="own-req">
+        <legend>Benötigt</legend>
+        <label class="check" title="Läuft nur auf dem Ultimate, aus anderen Gründen als den folgenden (z. B. lädt Dateien über das Ultimate-DOS)"><input type="checkbox" data-req="ultimate"> Ultimate</label>
+        <label class="check"><input type="checkbox" data-req="ultimate_audio"> Ultimate Audio</label>
+        <label class="check"><input type="checkbox" data-req="upic"> UPIC</label>
+        <label class="check"><input type="checkbox" data-req="reu"> REU</label>
+        <label class="check"><input type="checkbox" data-req="reu16m"> REU 16 MB</label>
+      </fieldset>
       <label class="own-game">Genre <input id="own-genres" autocomplete="off" list="own-genre-list" placeholder="Action, Shoot'em Up"><datalist id="own-genre-list"></datalist></label>
       <label>Beschreibung (Deutsch) <textarea id="own-synopsis" rows="5" lang="de"></textarea></label>
       <label>Beschreibung (Englisch) <textarea id="own-synopsis_en" rows="5" lang="en"></textarea></label>

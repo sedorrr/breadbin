@@ -2,6 +2,45 @@
 
 English first, German below each version. / Englisch zuerst, Deutsch jeweils darunter.
 
+## 0.9.10
+
+- SID music (optional, local only): sources can read SID files too – “＋” asks whether a folder holds games, SID music
+  or both, existing sources switch in their ⋯ menu. Own view “SID music” with search (also in STIL comments), sorting,
+  favourites and details per tune; HVSC song lengths and STIL are read from a scanned HVSC or from files chosen in the
+  settings. SIDs are kept in a file of their own (`spiele.sids.sqlite`), are part of the library backup and are never submitted. / SID-Musik
+  (freiwillig, nur lokal): Quellen können auch SID-Dateien einlesen – „＋“ fragt, ob ein Ordner Spiele, SID-Musik oder
+  beides enthält, vorhandene Quellen stellen im Menü ⋯ um. Eigene Ansicht „SID-Musik“ mit Suche (auch in
+  STIL-Kommentaren), Sortierung, Favoriten und Details je Stück; HVSC-Songlängen und STIL kommen aus einer gescannten
+  HVSC oder aus Dateien, die in den Einstellungen gewählt werden. SIDs stehen in einer eigenen Datei
+  (`spiele.sids.sqlite`), gehören zur Bibliothekssicherung und werden nie eingesandt.
+- Playing SIDs: Ultimate with its own SID player, VICE through `vsid`; BMC64, BMX, TeensyROM and emulators without
+  `vsid` get the SID as a program with a built-in player. “■ Stop” ends the music. / SIDs abspielen: Ultimate mit
+  dessen SID-Player, VICE über `vsid`; BMC64, BMX, TeensyROM und Emulatoren ohne `vsid` bekommen die SID als Programm
+  mit eingebautem Abspieler. „■ Stopp“ beendet die Musik.
+- “Requires”: games can be marked as needing the Ultimate, Ultimate Audio, UPIC, a REU or a 16 MB REU – badge in the
+  list, filter, prompt before launching an Ultimate-only game elsewhere; part of the community data (field `requires`).
+  / „Benötigt“: Spiele lassen sich als „braucht Ultimate, Ultimate Audio, UPIC, REU oder 16-MB-REU“ kennzeichnen –
+  Schild in der Liste, Filter, Rückfrage vor dem Start eines Spiels nur für den Ultimate anderswo; gehört zu den
+  Gemeinschaftsdaten (Feld `requires`).
+- Screenshots from the Ultimate use the colours of games with a palette of their own (read from the device through the
+  command interface; the game pauses for a moment). / Bildschirmfotos vom Ultimate zeigen Spiele mit eigener
+  Farbpalette in deren Farben (über das Command Interface vom Gerät gelesen; das Spiel hält dafür kurz an).
+- Screenshots and live picture from the Ultimate no longer need a firewall exception on Windows (enter the device's cable
+  address). / Bildschirmfotos und Livebild vom Ultimate brauchen unter Windows keine Firewall-Freigabe mehr (beim Gerät
+  die Adresse des Kabelanschlusses eintragen).
+
+## 0.9.9 (2026-12-18)
+
+- Extensions (plugins): Sync, Back up savegames, Remote control, Pin list and C64 colours come with Breadbin, all
+  switched off; plugins can add columns, sidebar cards and actions on games, devices and lists (developer guide
+  `docs/plugins.md`). / Erweiterungen (Plugins): Abgleich, Spielstände sichern, Fernbedienung, Merkzettel und
+  C64-Farben liegen bei, alle ausgeschaltet; Plugins können Spalten, Karten in der Seitenleiste und Aktionen an Spielen,
+  Geräten und Listen ergänzen (Entwickler-Handbuch `docs/plugins.de.md`).
+- Tidier sidebar (status dot before the device name, launch target ▶, “Community data” section), progress while
+  loading community data, Wi-Fi MAC filled in later, platform field prepared. / Aufgeräumte Seitenleiste (Statuspunkt
+  vor dem Gerätenamen, Startziel ▶, Abschnitt „Gemeinschaftsdaten“), Fortschritt beim Laden der Gemeinschaftsdaten,
+  WLAN-MAC wird nachgetragen, Plattformfeld vorbereitet.
+
 ## 0.9.8 (2026-12-11)
 
 - BMC64: screenshots from BMC64 5.6.1 on (button, automatic title picture); the picture is fetched from the Pi and

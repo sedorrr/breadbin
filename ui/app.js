@@ -21,6 +21,8 @@ let lastRows = [];
 // Fassungen des Spiels, dessen Details gerade zu sehen sind (beim Zusammenfassen).
 let currentGroup = [];
 let lastVariants = [];
+// Zeile des gezeigten Eintrags (für den Hinweis „nur Ultimate“ beim Start).
+let lastDetailsRow = null;
 let lastDetailsMedia = [];
 // Mit Cmd/Strg- oder Shift-Klick markierte Zeilen (sha1 der Zeile); ab zwei gilt die Sammelansicht.
 const marked = new Set();
@@ -89,8 +91,11 @@ async function showError(e) {
 
 // ---------------------------------------------------------------- Quellen
 
+// Zuletzt geladene Quellen (für die Menüs der Quellen; `sources` allein wäre das Element #sources).
+let sourceList = [];
 async function loadSources() {
   const sources = await invoke("list_sources");
+  sourceList = sources;
   const ul = $("#sources");
   if (!sources.length) {
     ul.innerHTML = `<li class="empty">${t("Noch keine Quellen. Füge einen Ordner mit Spielen hinzu – auch ein eingebundenes Netzlaufwerk.")}</li>`;
@@ -105,9 +110,12 @@ async function loadSources() {
       return `
       <li data-id="${s.id}" class="row ${live ? "scanning" : ""}">
         <div class="row-main" title="${esc(s.location)}">
-          <div class="label">${esc(s.label)}${s.kind === "ultimate" ? `<span class="kind">${t("Gerät")}</span>` : ""}${s.quick ? `<span class="kind quiet" title="${t("Schnellscan an")}">${t("Schnell")}</span>` : ""}</div>
+          <div class="label">${esc(s.label)}${s.kind === "ultimate" ? `<span class="kind">${t("Gerät")}</span>` : ""}${s.quick ? `<span class="kind quiet" title="${t("Schnellscan an")}">${t("Schnell")}</span>` : ""}${s.games ? "" : `<span class="kind quiet" title="${t("Liest nur SID-Musik ein, keine Spiele")}">${t("SID")}</span>`}</div>
           <div class="meta" data-live>${live ? esc(scanLive.text)
-            : t("{n} Dateien · Scan: {date}", { n: nf(s.files), date: fmtDate(s.last_scan) })}</div>
+            : s.games
+              ? t("{n} Dateien · Scan: {date}", { n: nf(s.files), date: fmtDate(s.last_scan) })
+                + (s.sids ? " · " + t("{n} SIDs", { n: nf(s.sid_files) }) : "")
+              : t("{n} SIDs · Scan: {date}", { n: nf(s.sid_files), date: fmtDate(s.last_scan) })}</div>
         </div>
         <button data-act="scan" class="small icon" ${locked || `title="${t("Scannen")}"`} aria-label="${t("Scannen")}">↻</button>
         <details class="row-menu">
@@ -116,6 +124,12 @@ async function loadSources() {
             <div class="meta menu-info">${esc(s.location)}</div>
             ${s.kind === "ultimate" ? `<button data-act="quick" data-quick="${s.quick ? 1 : 0}"
               ${locked || `title="${quickTitle}"`}>${s.quick ? t("Schnellscan ausschalten") : t("Schnellscan einschalten")}</button>` : ""}
+            <button data-act="sids" data-on="${s.sids ? 1 : 0}" ${locked || `title="${s.sids
+              ? t("SIDs dieser Quelle aus der Musik-Ansicht entfernen; die Dateien bleiben.")
+              : t("SID-Dateien dieser Quelle in die Ansicht „SID-Musik“ aufnehmen (eigene Datei, wird nie eingesandt). Startet gleich einen Scan.")}"`}>${s.sids ? t("SID-Musik nicht mehr einlesen") : t("SID-Musik einlesen")}</button>
+            <button data-act="games" data-on="${s.games ? 1 : 0}" ${locked || `title="${s.games
+              ? t("Nur noch SID-Musik einlesen; die Spiele dieser Quelle verschwinden beim nächsten Scan aus der Bibliothek.")
+              : t("Spiele dieser Quelle wieder einlesen. Startet gleich einen Scan.")}"`}>${s.games ? t("Keine Spiele einlesen (nur SID-Musik)") : t("Spiele einlesen")}</button>
             <button data-act="remove" class="danger" ${locked}>${t("Entfernen")}</button>
           </div>
         </details>
@@ -123,6 +137,9 @@ async function loadSources() {
     }).join("");
   }
   $("#btn-scan-all").disabled = scanning || !sources.length;
+  // Umschalter „Spiele / SID-Musik“ nur, wenn eine Quelle SIDs einliest.
+  $("#mode-switch").hidden = !sources.some((s) => s.sids || s.sid_files);
+  if ($("#mode-switch").hidden && sidMode) setMode("games");
   $("#sources-count").textContent = sources.length ? nf(sources.length) : "";
   const filter = $("#source-filter");
   const current = filter.value;
@@ -156,17 +173,32 @@ async function loadStats() {
     </table>`;
 }
 
-$("#btn-add").addEventListener("click", async () => {
+// „＋“ bei den Quellen: Menü mit der Art des Ordners (Spiele, nur SID-Musik oder beides).
+$("#add-menu").addEventListener("click", async (ev) => {
+  const btn = ev.target.closest("button[data-add]");
+  if (!btn) return;
+  $("#add-menu").removeAttribute("open");
+  const kind = btn.dataset.add;
+  const games = kind !== "sids";
+  const sids = kind !== "games";
   try {
-    const path = await invoke("plugin:dialog|open", { options: { directory: true, multiple: false, title: t("Ordner mit C64-Spielen wählen") } });
+    const title = kind === "sids" ? t("Ordner mit SID-Musik wählen") : t("Ordner mit C64-Spielen wählen");
+    const path = await invoke("plugin:dialog|open", { options: { directory: true, multiple: false, title } });
     if (!path) return;
     const id = await invoke("add_folder", { path });
+    await setSourceKinds(id, games, sids);
     await loadSources();
     await startScan([id]);
   } catch (e) {
     showError(e);
   }
 });
+
+// Was eine (neue) Quelle einliest: Spiele (Standard an) und SID-Musik (Standard aus).
+async function setSourceKinds(id, games, sids) {
+  if (!games) await invoke("set_source_games", { id, on: false });
+  if (sids) await invoke("set_source_sids", { id, on: true });
+}
 
 $("#sources").addEventListener("click", async (ev) => {
   const btn = ev.target.closest("button[data-act]");
@@ -175,6 +207,27 @@ $("#sources").addEventListener("click", async (ev) => {
   btn.closest("details")?.removeAttribute("open");
   try {
     if (btn.dataset.act === "scan") {
+      await startScan([id]);
+    } else if (btn.dataset.act === "sids") {
+      const on = btn.dataset.on !== "1";
+      if (!on && !sourceList.find((x) => x.id === id)?.games) return showError(t("Diese Quelle liest nur SID-Musik ein – zum Abschalten die Quelle entfernen oder zuerst „Spiele einlesen“ wählen."));
+      await invoke("set_source_sids", { id, on });
+      if (on) await startScan([id]);
+      else await loadSources();
+      if (sidMode) await runSearch();
+    } else if (btn.dataset.act === "games") {
+      const on = btn.dataset.on !== "1";
+      const src = sourceList.find((x) => x.id === id);
+      if (!on && !src?.sids) return showError(t("Ohne Spiele bliebe nichts einzulesen – zuerst „SID-Musik einlesen“ einschalten."));
+      if (!on) {
+        const answer = await invoke("plugin:dialog|message", {
+          message: t("Spiele dieser Quelle nicht mehr einlesen? Ihre Einträge verschwinden beim nächsten Scan aus der Bibliothek (eigene Angaben zu Inhalten, die auch anderswo liegen, bleiben). Die Dateien selbst bleiben unverändert."),
+          title: t("Nur SID-Musik"), kind: "warning",
+          buttons: { OkCancelCustom: [t("Nur SID-Musik"), t("Abbrechen")] },
+        });
+        if (!confirmed(answer, t("Nur SID-Musik"))) return;
+      }
+      await invoke("set_source_games", { id, on });
       await startScan([id]);
     } else if (btn.dataset.act === "quick") {
       await invoke("set_source_quick", { id, quick: btn.dataset.quick !== "1" });
@@ -267,7 +320,7 @@ listen("scan-finished", async () => {
 // Meldung nach dem Scan: was neu dazugekommen ist und was fehlt. Beim ersten Scan einer Quelle ist alles neu –
 // dann nur die Zahl, ohne Liste. Ohne Änderungen keine Meldung (die Statuszeile reicht).
 function showScanSummary(results) {
-  const shown = results.filter(({ p }) => p.added || p.removed);
+  const shown = results.filter(({ p }) => p.added || p.removed || p.notes?.length);
   if (!shown.length) return;
   const list = (files, total) => {
     const lines = files.map((f) => "  " + f);
@@ -285,6 +338,8 @@ function showScanSummary(results) {
       out.push(t("{n} Dateien fehlen und wurden aus der Bibliothek entfernt:", { n: nf(p.removed) }),
         list(p.removed_files, p.removed));
     }
+    if (p.sids) out.push(t("Davon {n} SID-Dateien (Ansicht „SID-Musik“).", { n: nf(p.sids) }));
+    (p.notes ?? []).forEach((n) => out.push(n));
     return out.join("\n");
   });
   const added = shown.reduce((a, { p }) => a + p.added, 0);
@@ -336,6 +391,7 @@ function searchOptions() {
     recent: $("#view").value === "recent",
     most_launched: $("#view").value === "most",
     kind: $("#kind-filter").value,
+    requires: $("#req-filter").value,
     shareable: $("#view").value === "shareable",
     list_id: $("#view").value.startsWith("list:") ? Number($("#view").value.slice(5)) : null,
     only_damaged: $("#view").value === "damaged",
@@ -670,6 +726,7 @@ $("#btn-share-import").addEventListener("click", async () => {
 });
 
 async function runSearch() {
+  if (sidMode) return runSidSearch();
   const seq = ++searchSeq;
   const options = searchOptions();
   const rows = await invoke("search", { options });
@@ -698,7 +755,7 @@ function rowHtml(r, multi) {
   return `
     <tr data-sha1="${r.sha1}" class="${(multi ? marked.has(r.sha1) : r.variants.includes(selectedSha1)) ? "selected" : ""}">
       <td class="star ${r.favorite ? "on" : ""}" data-star title="${t("Favorit")}">${r.favorite ? "★" : "☆"}</td>
-      <td title="${esc(r.title)}">${esc(r.title)}${r.kind ? ` <span class="badge kind-badge">${esc(kindName(r.kind))}</span>` : ""}${r.meta_status === "ok" ? `<span class="dot" title="${t("Beschreibung vorhanden")}"></span>` : ""}${r.done ? `<span class="done-mark" title="${t("Durchgespielt")}">✓</span>` : ""}${r.rating ? `<span class="rating-mark" title="${t("Eigene Bewertung: {n} von 5", { n: r.rating })}">${"★".repeat(r.rating)}</span>` : ""}${r.disks ? `<span class="disks" title="${t("Diskettenreihe: {n} Disks bzw. Seiten", { n: r.disks })}">💾${r.disks}</span>` : ""}</td>
+      <td title="${esc(r.title)}">${esc(r.title)}${r.kind ? ` <span class="badge kind-badge">${esc(kindName(r.kind))}</span>` : ""}${reqBadge(r.requires)}${r.meta_status === "ok" ? `<span class="dot" title="${t("Beschreibung vorhanden")}"></span>` : ""}${r.done ? `<span class="done-mark" title="${t("Durchgespielt")}">✓</span>` : ""}${r.rating ? `<span class="rating-mark" title="${t("Eigene Bewertung: {n} von 5", { n: r.rating })}">${"★".repeat(r.rating)}</span>` : ""}${r.disks ? `<span class="disks" title="${t("Diskettenreihe: {n} Disks bzw. Seiten", { n: r.disks })}">💾${r.disks}</span>` : ""}</td>
       <td>${esc(r.year)}</td>
       <td title="${esc(r.publisher)}">${esc(r.publisher)}</td>
       <td title="${esc(tGenres(r.genres))}">${esc(tGenres(r.genres))}</td>
@@ -751,6 +808,13 @@ try { const k = localStorage.getItem("kindFilter"); if (k != null) $("#kind-filt
 if ($("#kind-filter").selectedIndex < 0) $("#kind-filter").value = "game";
 $("#kind-filter").addEventListener("change", (ev) => {
   try { localStorage.setItem("kindFilter", ev.target.value); } catch { /* egal */ }
+  runSearch().catch(showError);
+});
+// Zusatzhardware: Wahl bleibt ebenfalls erhalten.
+try { const k = localStorage.getItem("reqFilter"); if (k != null) $("#req-filter").value = k; } catch { /* egal */ }
+if ($("#req-filter").selectedIndex < 0) $("#req-filter").value = "";
+$("#req-filter").addEventListener("change", (ev) => {
+  try { localStorage.setItem("reqFilter", ev.target.value); } catch { /* egal */ }
   runSearch().catch(showError);
 });
 // Ansicht; der letzte Eintrag „Listen verwalten …“ öffnet den Dialog und lässt die Ansicht, wie sie war.
@@ -1005,6 +1069,7 @@ async function showDetails(sha1) {
   ]);
   if (selectedSha1 !== sha1) return; // inzwischen etwas anderes gewählt
   lastVariants = variants;
+  lastDetailsRow = d.row;
   lastDetailsMedia = d.media;
   const r = d.row;
   const info = [
@@ -1020,6 +1085,7 @@ async function showDetails(sha1) {
   if (m?.status === "ok") {
     info.splice(2, 0, ...[
       [t("Art"), m.kind ? kindName(m.kind) : null],
+      [t("Benötigt"), m.requires ? reqNames(m.requires) : null],
       [t("Gruppe"), m.group],
       [t("Party"), m.party ? (m.place ? t("{party}, Platz {n}", { party: m.party, n: m.place }) : m.party) : null],
       [t("Genre"), tGenres(r.genres)],
@@ -1604,6 +1670,19 @@ const OWN_FIELDS = ["title", "year", "publisher", "developer", "genres", "player
 // Arten von Einträgen; ohne Angabe gilt ein Eintrag als Spiel.
 const KIND_NAMES = { game: "Spiel", demo: "Demo", intro: "Intro", music: "Musik", diskmag: "Diskmag", tool: "Werkzeug", graphics: "Grafik" };
 const kindName = (k) => t(KIND_NAMES[k] ?? k ?? "Spiel");
+// Zusatzhardware (Spalte `requires`, z. B. „upic,reu16m“). Ultimate-Merkmale erfüllt nur der Ultimate.
+const REQ_NAMES = { ultimate: "Ultimate", ultimate_audio: "Ultimate Audio", upic: "UPIC", reu: "REU", reu16m: "REU 16 MB" };
+const ULTIMATE_REQS = ["ultimate", "ultimate_audio", "upic"];
+const reqList = (s) => (s ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+const reqNames = (s) => reqList(s).map((x) => t(REQ_NAMES[x] ?? x)).join(", ");
+const needsUltimate = (s) => reqList(s).some((x) => ULTIMATE_REQS.includes(x));
+// Schild in der Liste: „Ultimate“ (falls nötig) und die REU; Einzelheiten im Tooltip.
+function reqBadge(s) {
+  const l = reqList(s);
+  if (!l.length) return "";
+  const parts = [...(needsUltimate(s) ? ["Ultimate"] : []), ...l.filter((x) => x.startsWith("reu")).map((x) => t(REQ_NAMES[x] ?? x))];
+  return ` <span class="badge req-badge" title="${esc(t("Benötigt: {liste}", { liste: reqNames(s) }))}">${esc(parts.join(" · "))}</span>`;
+}
 // Im Dialog: Spieler und Genre nur bei Spielen, Gruppe/Party/Platz nur bei anderen Arten.
 function syncOwnKind() {
   const game = $("#own-kind").value === "game";
@@ -1653,6 +1732,8 @@ function openOwnEditor(sha1s, d, title = "", fresh = false) {
     kind: m.kind, group: m.group, party: m.party, place: m.place,
   };
   for (const f of OWN_FIELDS) $(`#own-${f}`).value = values[f] ?? "";
+  const req = ownKeepEmpty || fresh ? [] : reqList(m.requires);
+  document.querySelectorAll("#own-dialog [data-req]").forEach((el) => { el.checked = req.includes(el.dataset.req); });
   if (!$("#own-kind").value) $("#own-kind").value = "game";
   syncOwnKind();
   $("#own-count").textContent = ownKeepEmpty ? t("Gilt für alle {n} markierten Fassungen. Leere Felder bleiben, wie sie sind.", { n: sha1s.length })
@@ -1712,6 +1793,7 @@ function ownValues() {
   // Ausgeblendete Felder nicht mitspeichern (Genres/Spieler nur bei Spielen, Gruppe/Party/Platz bei anderen Arten).
   if (v.kind === "game") Object.assign(v, { group: "", party: "", place: "" });
   else Object.assign(v, { genres: "", players: "" });
+  v.requires = [...document.querySelectorAll("#own-dialog [data-req]:checked")].map((el) => el.dataset.req).join(",");
   return v;
 }
 
@@ -1871,6 +1953,7 @@ function openSettings() {
   $("#ss-devpassword").placeholder = s.has_dev_password ? t("gespeichert – nur zum Ändern ausfüllen") : "";
   $("#ss-softname").textContent = s.softname;
   setResult("", "");
+  loadSidDocs().catch(() => { /* nur Anzeige */ });
   $("#settings").showModal();
 }
 
@@ -2056,7 +2139,7 @@ $("#about-restore").addEventListener("click", async () => {
     const path = await invoke("plugin:dialog|open", { options: { filters: [{ name: "ZIP", extensions: ["zip"] }] } });
     if (!path) return;
     const answer = await invoke("plugin:dialog|message", {
-      message: t("Die jetzige Bibliothek wird durch die Sicherung ersetzt (Quellen, Geräte, eigene Angaben, Listen, Notizen, Einstellungen). Die bisherige Datenbank bleibt im Datenordner als „spiele.vor-wiederherstellung.sqlite“ liegen. Passwörter liegen im Schlüsselbund und bleiben, wie sie sind."),
+      message: t("Die jetzige Bibliothek wird durch die Sicherung ersetzt (Quellen, Geräte, eigene Angaben, Listen, Notizen, Einstellungen, SID-Musik). Die bisherige Datenbank bleibt im Datenordner als „spiele.vor-wiederherstellung.sqlite“ liegen. Passwörter liegen im Schlüsselbund und bleiben, wie sie sind."),
       title: t("Sicherung zurückspielen"), kind: "warning", buttons: { OkCancelCustom: [t("Zurückspielen"), t("Abbrechen")] },
     });
     if (!confirmed(answer, t("Zurückspielen"))) return;
@@ -2460,6 +2543,8 @@ $("#devices").addEventListener("click", async (ev) => {
       folderDevice = dev;
       $("#folder-device").textContent = `${dev.name} (${dev.host})`;
       $("#folder-path").value = "/";
+      $("#folder-games").checked = true;
+      $("#folder-sids").checked = false;
       $("#folder-dialog").showModal();
       browseFolder("/");
     } else if (btn.dataset.act === "remove") {
@@ -2512,7 +2597,11 @@ $("#folder-add").addEventListener("click", async () => {
   const path = $("#folder-path").value.trim();
   if (!path || path === "/") return showError(t("Bitte einen Ordner auf einem Laufwerk wählen, z. B. /USB0/Spiele."));
   try {
+    const games = $("#folder-games").checked;
+    const sids = $("#folder-sids").checked;
+    if (!games && !sids) return showError(t("Bitte „Spiele“, „SID-Musik“ oder beides wählen."));
     const id = await invoke("add_device_folder", { deviceId: folderDevice.id, path, quick: $("#folder-quick").checked });
+    await setSourceKinds(id, games, sids);
     $("#folder-dialog").close();
     await loadSources();
     await startScan([id]);
@@ -2811,10 +2900,27 @@ async function launchEmu(sha1, title, btn, index = 0) {
   }
 }
 
+// Spiele nur für den Ultimate: vor dem Start auf einem Emulator oder anderen Gerät nachfragen (starten geht trotzdem).
+async function okForTarget(sha1, title, target) {
+  const row = lastVariants.find((v) => v.sha1 === sha1) ?? (lastDetailsRow?.sha1 === sha1 ? lastDetailsRow : null);
+  const req = row?.requires;
+  if (!needsUltimate(req)) return true;
+  const dev = isEmuTarget(target) ? null : devices.find((d) => d.id === Number(target));
+  if (dev && (dev.kind || "ultimate") === "ultimate") return true;
+  const answer = await invoke("plugin:dialog|message", {
+    message: t("„{title}“ braucht einen Ultimate ({liste}) und läuft auf {ziel} vermutlich nicht. Trotzdem starten?",
+      { title, liste: reqNames(req), ziel: dev ? dev.name : t("dem Emulator") }),
+    title: t("Nur für den Ultimate"), kind: "warning",
+    buttons: { OkCancelCustom: [t("Trotzdem starten"), t("Abbrechen")] },
+  });
+  return confirmed(answer, t("Trotzdem starten"));
+}
+
 async function launchOn(pane, sha1, title, insertOnly, btn) {
   const target = pane.querySelector("#launch-device").value;
   try { localStorage.setItem("launchDevice", target); } catch { /* egal */ }
   markLaunchTarget();
+  if (!insertOnly && !(await okForTarget(sha1, title, target))) return;
   if (isEmuTarget(target)) {
     if (insertOnly && isViceTarget(target)) {
       btn.disabled = true;
@@ -3231,6 +3337,274 @@ async function backgroundChecks() {
 }
 
 // ---------------------------------------------------------------- Start
+
+// ---------------------------------------------------------------- SID-Musik
+
+// Eigene Ansicht für SIDs (eigene Datei, nur lokal, nie eingesandt). `var`, weil runSearch schon beim Start fragt.
+var sidMode = false;
+var sidRows = [];
+var sidSelected = null;
+var sidSort = { column: "title", desc: false };
+const SID_LIMIT = 2000;
+
+function setMode(m) {
+  sidMode = m === "sids";
+  document.querySelectorAll("#mode-switch button").forEach((b) => b.classList.toggle("on", b.dataset.mode === m));
+  $("#list").hidden = sidMode;
+  $("#sid-list").hidden = !sidMode;
+  $("#toolbar .filters").hidden = sidMode;
+  $("#sid-filters").hidden = !sidMode;
+  $("#group").closest("label").hidden = sidMode;
+  $("#search").placeholder = sidMode ? t("Suchen: Titel, Autor, Jahr, STIL-Kommentar …")
+    : t("Suchen: Titel, Diskname, Datei im Verzeichnis …");
+  $("#details").hidden = true;
+  $("#details").innerHTML = "";
+  sidSelected = null;
+  try { localStorage.setItem("viewMode", m); } catch { /* egal */ }
+  runSearch().catch(showError);
+  if (sidMode) updateSidDocsNote().catch(() => { /* nur Anzeige */ });
+}
+$("#mode-switch").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button[data-mode]");
+  if (b) setMode(b.dataset.mode);
+});
+$("#sid-only-fav").addEventListener("change", () => runSearch().catch(showError));
+
+const fmtLen = (s) => s == null ? "" : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+const sidChips = (r) => [r.chips > 1 ? `${r.chips}SID` : "", r.models.split(",").filter(Boolean).join("/")].filter(Boolean).join(" · ");
+
+async function runSidSearch() {
+  const seq = ++searchSeq;
+  const res = await invoke("sid_search", { options: {
+    query: $("#search").value, only_favorites: $("#sid-only-fav").checked,
+    sort: sidSort.column, desc: sidSort.desc, limit: SID_LIMIT,
+  } });
+  if (!res || seq !== searchSeq || !sidMode) return;
+  sidRows = res.rows;
+  $("#count").textContent = res.total > res.rows.length
+    ? t("{n} von {total} SIDs – Suche verfeinern", { n: nf(res.rows.length), total: nf(res.total) })
+    : t("{n} SIDs", { n: nf(res.total) });
+  $("#sid-list tbody").innerHTML = sidRows.map((r) => `
+    <tr data-md5="${r.md5}" class="${r.md5 === sidSelected ? "selected" : ""}">
+      <td class="star ${r.favorite ? "on" : ""}" data-sstar title="${t("Favorit")}">${r.favorite ? "★" : "☆"}</td>
+      <td title="${esc(r.title)}">${esc(r.title)}</td>
+      <td title="${esc(r.author)}">${esc(r.author)}</td>
+      <td>${esc(r.year ?? "")}</td>
+      <td class="num">${r.songs}</td>
+      <td class="num">${fmtLen(r.lengths[r.start_song - 1])}</td>
+      <td>${esc(sidChips(r))}</td>
+    </tr>`).join("");
+  const empty = $("#empty");
+  empty.hidden = sidRows.length > 0;
+  empty.textContent = res.total || $("#search").value || $("#sid-only-fav").checked ? t("Keine Treffer.")
+    : t("Noch keine SIDs: Bei einer Quelle im Menü ⋯ „SID-Musik einlesen“ einschalten.");
+}
+
+$("#sid-list thead").addEventListener("click", (ev) => {
+  const th = ev.target.closest("th[data-ssort]");
+  if (!th) return;
+  sidSort = { column: th.dataset.ssort, desc: sidSort.column === th.dataset.ssort ? !sidSort.desc : false };
+  runSearch().catch(showError);
+});
+
+$("#sid-list tbody").addEventListener("click", async (ev) => {
+  const tr = ev.target.closest("tr[data-md5]");
+  if (!tr) return;
+  const md5 = tr.dataset.md5;
+  try {
+    if (ev.target.closest("[data-sstar]")) {
+      const row = sidRows.find((r) => r.md5 === md5);
+      await invoke("sid_favorite", { md5, on: !row.favorite });
+      row.favorite = !row.favorite;
+      const td = tr.querySelector("[data-sstar]");
+      td.classList.toggle("on", row.favorite);
+      td.textContent = row.favorite ? "★" : "☆";
+      return;
+    }
+    $("#sid-list tbody tr.selected")?.classList.remove("selected");
+    tr.classList.add("selected");
+    await showSidDetails(md5);
+  } catch (e) {
+    showError(e);
+  }
+});
+
+// Titel einzelner Stücke aus dem STIL-Eintrag: „(#n)“ beginnt ein Stück, das erste „TITLE:“ danach gilt.
+function stilTitles(text) {
+  const titles = {};
+  let cur = 0;
+  for (const line of text.split("\n")) {
+    const m = line.match(/^\(#(\d+)\)/);
+    if (m) { cur = Number(m[1]); continue; }
+    const tt = line.match(/^\s*TITLE:\s*(.*)$/);
+    if (tt && cur && !titles[cur]) titles[cur] = tt[1].trim();
+  }
+  return titles;
+}
+
+// STIL-Text zum Lesen: eingerückte Fortsetzungszeilen an die Zeile davor hängen (Felder wie „COMMENT:“ bleiben eigene Zeilen).
+function stilReadable(text) {
+  const out = [];
+  for (const line of text.split("\n")) {
+    if (/^\s+\S/.test(line) && !/^\s*[A-Z]+:/.test(line) && out.length) out[out.length - 1] += " " + line.trim();
+    else out.push(line.trim());
+  }
+  return out.join("\n");
+}
+
+// Ziele zum Abspielen: alle Geräte (Ultimate mit eigenem SID-Player, die übrigen mit eingebautem Abspieler)
+// und alle Emulatoren (VICE über vsid, sonst ebenfalls mit eingebautem Abspieler).
+function sidTargets() {
+  return [
+    ...devices.map((d) => [String(d.id), d.name]),
+    ...emulators().map((e, i) => [`emu:${i}`, e.family === "vice" ? t("{name} – vsid", { name: emuLabel(e, i) }) : emuLabel(e, i)]),
+  ];
+}
+
+async function showSidDetails(md5) {
+  sidSelected = md5;
+  const d = await invoke("sid_details", { md5 });
+  if (sidSelected !== md5 || !sidMode) return;
+  const r = d.row;
+  const fileStil = d.stil.find(([p]) => p === d.hvsc_path)?.[1] ?? "";
+  const titles = stilTitles(fileStil);
+  const targets = sidTargets();
+  let stored = null;
+  try { stored = localStorage.getItem("sidTarget"); } catch { /* egal */ }
+  const sel = targets.some(([v]) => v === stored) ? stored : targets[0]?.[0];
+  const tunes = Array.from({ length: r.songs }, (_, i) => i + 1).map((n) => `
+    <tr class="${n === r.start_song ? "start" : ""}">
+      <td class="num">${n}</td><td>${esc(titles[n] ?? (n === r.start_song && r.songs > 1 ? t("Startstück") : ""))}</td>
+      <td class="num">${fmtLen(r.lengths[n - 1])}</td>
+      <td class="num">${targets.length ? `<button class="small" data-song="${n}" title="${t("Abspielen")}">▶</button>` : ""}</td>
+    </tr>`).join("");
+  const info = [
+    [t("Autor"), r.author],
+    [t("Veröffentlicht"), r.released],
+    [t("Format"), `${r.kind} v${d.version}`],
+    [t("SID-Modell"), r.models.split(",").filter(Boolean).join(", ")],
+    [t("SID-Chips"), r.chips > 1 ? String(r.chips) : null],
+    [t("Takt"), r.clock],
+    [t("Größe"), fmtSize(d.size)],
+    [t("HVSC-Pfad"), d.hvsc_path],
+  ].filter(([, v]) => v);
+  const pane = $("#details");
+  pane.innerHTML = `
+    <h3>${esc(r.title)}</h3>
+    <div class="sub">${esc([r.author, r.year].filter(Boolean).join(" · "))}</div>
+    ${targets.length ? `<div class="launch">
+      <select id="sid-target">${targets.map(([v, label]) => `<option value="${esc(v)}" ${v === sel ? "selected" : ""}>${esc(label)}</option>`).join("")}</select>
+      <button class="primary" data-song="${r.start_song}">${t("Abspielen")}</button>
+      <button id="btn-sid-stop" title="${t("Musik anhalten")}">■ ${t("Stopp")}</button>
+      <span class="meta hint">${t("Abspielen beendet, was auf dem Gerät gerade läuft.")}</span>
+    </div>` : `<p class="meta">${t("Zum Abspielen ein Gerät hinzufügen oder einen Emulator in den Einstellungen eintragen.")}</p>`}
+    <h4>${t("Stücke")}</h4>
+    <table class="tunes"><tbody>${tunes}</tbody></table>
+    ${r.lengths.length ? "" : `<p class="meta">${t("Keine Songlängen bekannt – in den Einstellungen die HVSC-Datei Songlengths.md5 wählen.")}</p>`}
+    <dl>${info.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
+    ${d.stil.length ? `<h4>STIL</h4>${d.stil.map(([p, text]) => `<div class="meta">${esc(p)}</div><pre class="stil">${esc(stilReadable(text))}</pre>`).join("")}` : ""}
+    <h4>${t("Speicherorte")}</h4>
+    <ul class="locations">${d.locations.map((l) => `<li><strong>${esc(l.source_label)}</strong> <span class="meta">${esc(l.path)}</span></li>`).join("")}</ul>`;
+  pane.hidden = false;
+  pane.querySelectorAll("button[data-song]").forEach((b) => b.addEventListener("click", () => playSid(md5, Number(b.dataset.song), b)));
+  $("#btn-sid-stop")?.addEventListener("click", (ev) => stopSid(ev.currentTarget));
+}
+
+async function stopSid(btn) {
+  const target = $("#sid-target")?.value;
+  if (!target) return;
+  btn.disabled = true;
+  try {
+    setStatus(await invoke("sid_stop", { target }));
+  } catch (e) {
+    showError(e);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function playSid(md5, song, btn) {
+  const target = $("#sid-target")?.value;
+  if (!target) return;
+  try { localStorage.setItem("sidTarget", target); } catch { /* egal */ }
+  btn.disabled = true;
+  try {
+    setStatus(await invoke("sid_play", { md5, song, target }));
+  } catch (e) {
+    showError(e);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// Stand der Songlängen/STIL: kurz über der Liste und ausführlich in den Einstellungen.
+async function updateSidDocsNote() {
+  const s = await invoke("sid_docs_state");
+  const parts = [];
+  if (s.lengths_count) parts.push(t("{n} Songlängen", { n: nf(s.lengths_count) }));
+  if (s.stil_count) parts.push(t("{n} STIL-Einträge", { n: nf(s.stil_count) }));
+  $("#sid-docs-note").textContent = parts.length ? parts.join(" · ") : t("ohne Songlängen und STIL");
+  return s;
+}
+
+async function loadSidDocs() {
+  const s = await updateSidDocsNote();
+  const show = (kind, manual, loaded, count, missing) => {
+    const el = $(`.sid-doc[data-kind="${kind}"] .sid-doc-path`);
+    el.textContent = manual
+      ? (missing ? t("Gewählt: {p} – gerade nicht erreichbar, die zuletzt eingelesenen Angaben bleiben.", { p: manual }) : t("Gewählt: {p}", { p: manual }))
+      : loaded ? t("Aus der HVSC: {p}", { p: loaded }) : t("Keine – wird aus einer gescannten HVSC gelesen.");
+    el.title = count ? t("{n} Einträge eingelesen", { n: nf(count) }) : "";
+    $(`.sid-doc[data-kind="${kind}"] [data-sdoc="clear"]`).hidden = !manual && !count;
+  };
+  show("lengths", s.lengths_path, s.lengths_loaded, s.lengths_count, s.lengths_missing);
+  show("stil", s.stil_path, s.stil_loaded, s.stil_count, s.stil_missing);
+}
+
+document.querySelectorAll(".sid-doc").forEach((row) => row.addEventListener("click", async (ev) => {
+  const b = ev.target.closest("button[data-sdoc]");
+  if (!b) return;
+  const kind = row.dataset.kind;
+  try {
+    let path = "";
+    if (b.dataset.sdoc === "pick") {
+      path = await invoke("plugin:dialog|open", { options: {
+        multiple: false, directory: false,
+        title: kind === "lengths" ? t("HVSC-Songlängen wählen (Songlengths.md5)") : t("HVSC-STIL wählen (STIL.txt)"),
+        filters: [{ name: kind === "lengths" ? "Songlengths.md5" : "STIL.txt", extensions: [kind === "lengths" ? "md5" : "txt"] }],
+      } });
+      if (!path) return;
+    }
+    b.disabled = true;
+    $("#sid-docs-state").textContent = t("Wird eingelesen …");
+    const [notes] = await invoke("sid_docs_set", { kind, path });
+    $("#sid-docs-state").textContent = notes.join(" ");
+    await loadSidDocs();
+    if (sidMode) await runSearch();
+  } catch (e) {
+    $("#sid-docs-state").textContent = "";
+    showError(e);
+  } finally {
+    b.disabled = false;
+  }
+}));
+
+$("#btn-sid-reload").addEventListener("click", async (ev) => {
+  const b = ev.currentTarget;
+  b.disabled = true;
+  $("#sid-docs-state").textContent = t("Wird eingelesen …");
+  try {
+    const [notes] = await invoke("sid_docs_reload");
+    $("#sid-docs-state").textContent = notes.length ? notes.join(" ") : t("Keine Songlängen oder STIL gefunden.");
+    await loadSidDocs();
+    if (sidMode) await runSearch();
+  } catch (e) {
+    $("#sid-docs-state").textContent = "";
+    showError(e);
+  } finally {
+    b.disabled = false;
+  }
+});
 
 (async () => {
   translateDom();

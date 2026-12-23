@@ -1,5 +1,6 @@
 //! Sicherung der ganzen Bibliothek: Datenbank (Quellen, Geräte, eigene Angaben, Listen, Notizen,
-//! Einstellungen) und alle Bilder als eine ZIP-Datei – zum Zurückspielen nach einem Rechnerwechsel.
+//! Einstellungen), die SID-Musik (eigene Datei, samt Favoriten) und alle Bilder als eine ZIP-Datei – zum
+//! Zurückspielen nach einem Rechnerwechsel. Ältere Fassungen von Breadbin überlesen die SID-Datei.
 //! Passwörter liegen im Schlüsselbund und gehören nicht dazu.
 
 use crate::tr;
@@ -7,12 +8,13 @@ use anyhow::{Context, Result, ensure};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub const FORMAT: &str = "breadbin-backup";
 pub const VERSION: u32 = 1;
 const MANIFEST: &str = "breadbin-backup.json";
 const DB_NAME: &str = "spiele.sqlite";
+const SID_NAME: &str = "spiele.sids.sqlite";
 const MAX_DB: u64 = 4 * 1024 * 1024 * 1024;
 const MAX_IMAGE: u64 = 16 * 1024 * 1024;
 
@@ -40,11 +42,22 @@ fn now() -> i64 {
 /// Bibliothek sichern. Die Datenbank wird mit `VACUUM INTO` kopiert, also auch bei laufender App
 /// in einem stimmigen Zustand.
 pub fn backup(conn: &Connection, media_dir: &Path, out: &Path, app: &str) -> Result<BackupInfo> {
-    let tmp =
-        std::env::temp_dir().join(format!("breadbin-sicherung-{}.sqlite", std::process::id()));
-    let _ = std::fs::remove_file(&tmp);
-    conn.execute("VACUUM INTO ?", [tmp.to_string_lossy()])?;
+    // Eindeutiger Name je Aufruf, damit sich zwei Sicherungen nicht in die Quere kommen.
+    static NR: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let tmp = std::env::temp_dir().join(format!(
+        "breadbin-sicherung-{}-{}.sqlite",
+        std::process::id(),
+        NR.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    let tmp_sid = crate::sid::db_path_for(&tmp);
+    let clean = || {
+        let _ = std::fs::remove_file(&tmp);
+        let _ = std::fs::remove_file(&tmp_sid);
+    };
+    clean();
     let result = (|| -> Result<BackupInfo> {
+        conn.execute("VACUUM INTO ?", [tmp.to_string_lossy()])?;
+        conn.execute("VACUUM sid INTO ?", [tmp_sid.to_string_lossy()])?;
         let mut images: Vec<std::path::PathBuf> = match std::fs::read_dir(media_dir) {
             Ok(rd) => rd
                 .filter_map(|e| e.ok())
@@ -71,6 +84,8 @@ pub fn backup(conn: &Connection, media_dir: &Path, out: &Path, app: &str) -> Res
         zip.write_all(&serde_json::to_vec_pretty(&manifest)?)?;
         zip.start_file(DB_NAME, opts)?;
         std::io::copy(&mut std::fs::File::open(&tmp)?, &mut zip)?;
+        zip.start_file(SID_NAME, opts)?;
+        std::io::copy(&mut std::fs::File::open(&tmp_sid)?, &mut zip)?;
         for p in &images {
             let name = p
                 .file_name()
@@ -87,11 +102,12 @@ pub fn backup(conn: &Connection, media_dir: &Path, out: &Path, app: &str) -> Res
             bytes: std::fs::metadata(out)?.len(),
         })
     })();
-    let _ = std::fs::remove_file(&tmp);
+    clean();
     result
 }
 
-/// Prüft eine Sicherung und packt die Datenbank nach `db_out` aus (noch nicht an ihren Platz).
+/// Prüft eine Sicherung und packt die Datenbank nach `db_out` aus (noch nicht an ihren Platz), die SID-Datei
+/// daneben (`sid::db_path_for`). Sicherungen vor 0.9.10 haben keine; dann liegt dort auch keine.
 pub fn unpack_db(path: &Path, db_out: &Path) -> Result<Manifest> {
     let mut zip = zip::ZipArchive::new(std::fs::File::open(path)?)
         .context(tr!("keine gültige Sicherung", "not a valid backup"))?;
@@ -121,6 +137,7 @@ pub fn unpack_db(path: &Path, db_out: &Path) -> Result<Manifest> {
     let mut out = std::fs::File::create(db_out)?;
     std::io::copy(&mut (&mut f).take(MAX_DB), &mut out)?;
     drop(out);
+    drop(f);
     // Lässt sie sich öffnen und hat sie die Tabellen?
     let conn = Connection::open(db_out)?;
     let n: i64 = conn
@@ -140,7 +157,113 @@ pub fn unpack_db(path: &Path, db_out: &Path) -> Result<Manifest> {
             "The backup comes from a newer version of Breadbin."
         )
     );
+    drop(conn);
+    let sid_out = crate::sid::db_path_for(db_out);
+    let _ = std::fs::remove_file(&sid_out);
+    if zip.index_for_name(SID_NAME).is_some() {
+        let mut f = zip.by_name(SID_NAME)?;
+        let mut out = std::fs::File::create(&sid_out)?;
+        std::io::copy(&mut (&mut f).take(MAX_DB), &mut out)?;
+        drop(out);
+        let n: i64 = Connection::open(&sid_out)?
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table'
+                 AND name IN ('sids', 'sid_files', 'sid_favorites')",
+                [],
+                |r| r.get(0),
+            )
+            .context(tr!(
+                "SID-Datei in der Sicherung ist beschädigt",
+                "SID file in the backup is damaged"
+            ))?;
+        ensure!(
+            n == 3,
+            tr!(
+                "SID-Datei in der Sicherung ist unvollständig",
+                "SID file in the backup is incomplete"
+            )
+        );
+    }
     Ok(manifest)
+}
+
+/// Datei mit angehängter Endung (`x.sqlite` → `x.sqlite-wal`).
+fn with_suffix(p: &Path, suffix: &str) -> PathBuf {
+    let mut s = p.as_os_str().to_os_string();
+    s.push(suffix);
+    s.into()
+}
+
+/// Entfernt eine Datenbankdatei samt Begleitdateien (WAL).
+pub fn remove_db(p: &Path) {
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(with_suffix(p, suffix));
+    }
+}
+
+/// Verschiebt eine Datenbankdatei samt noch nicht übernommener Änderungen (WAL). Das Ziel wird ersetzt.
+fn move_db(from: &Path, to: &Path) -> Result<()> {
+    remove_db(to);
+    if from.exists() {
+        std::fs::rename(from, to)?;
+        let wal = with_suffix(from, "-wal");
+        if wal.exists() {
+            std::fs::rename(wal, with_suffix(to, "-wal"))?;
+        }
+    }
+    let _ = std::fs::remove_file(with_suffix(from, "-shm"));
+    Ok(())
+}
+
+/// Tauscht die Bibliothek gegen die mit [`unpack_db`] ausgepackte aus und öffnet sie. Spiele- und SID-Datei
+/// gehören zusammen (die SID-Datei verweist auf die Nummern der Quellen) und werden gemeinsam getauscht; die
+/// bisherigen bleiben als `….vor-wiederherstellung.sqlite` und `….vor-wiederherstellung.sids.sqlite` liegen.
+/// Bei einem Fehler liegt wieder alles wie vorher. Alle Verbindungen zur Bibliothek müssen geschlossen sein.
+///
+/// Fehlt die SID-Datei in der Sicherung (vor 0.9.10), bleiben SID-Favoriten, Songlängen und STIL erhalten; die
+/// eingelesenen SIDs fallen weg, weil ihre Quellen-Nummern nicht zur alten Datenbank passen müssen.
+pub fn swap_in(db_path: &Path, staged: &Path) -> Result<Connection> {
+    let keep = db_path.with_extension("vor-wiederherstellung.sqlite");
+    let sid = crate::sid::db_path_for;
+    let had_sid = sid(db_path).exists();
+    // Kopien eines früheren Zurückspielens zuerst weg: Was danach dort liegt, ist der jetzige Stand.
+    remove_db(&keep);
+    remove_db(&sid(&keep));
+    let result = (|| -> Result<Connection> {
+        move_db(db_path, &keep)?;
+        move_db(&sid(db_path), &sid(&keep))?;
+        std::fs::rename(staged, db_path)?;
+        let has_sids = sid(staged).exists();
+        if has_sids {
+            std::fs::rename(sid(staged), sid(db_path))?;
+        } else if sid(&keep).exists() {
+            // Über SQLite kopieren, damit auch Änderungen im WAL mitkommen.
+            Connection::open(sid(&keep))?
+                .execute("VACUUM INTO ?", [sid(db_path).to_string_lossy()])?;
+        }
+        let conn = crate::db::open(db_path)?;
+        if !has_sids {
+            conn.execute_batch("DELETE FROM sid.sid_files; DELETE FROM sid.sids;")?;
+        }
+        Ok(conn)
+    })();
+    if result.is_err() {
+        if !had_sid {
+            remove_db(&sid(db_path));
+        }
+        // Nur zurückholen, was schon beiseitegelegt war.
+        for (old, live) in [
+            (keep.clone(), db_path.to_path_buf()),
+            (sid(&keep), sid(db_path)),
+        ] {
+            if old.exists() {
+                let _ = move_db(&old, &live);
+            }
+        }
+        remove_db(staged);
+        remove_db(&sid(staged));
+    }
+    result
 }
 
 /// Bilder aus der Sicherung in den Bilderordner (vorhandene gleichen Namens werden ersetzt).
@@ -205,5 +328,99 @@ mod tests {
         z.finish().unwrap();
         assert!(unpack_db(&fremd, &dir.join("x.sqlite")).is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Bibliothek mit einer SID-Quelle, einem eingelesenen Stück und Favorit.
+    fn mit_sid(db_path: &Path, title: &str) -> Connection {
+        let conn = crate::db::open(db_path).unwrap();
+        conn.execute_batch(&format!(
+            "INSERT INTO sid.sids VALUES('{title}','s',1,'PSID',2,'{title}','a','r',NULL,1,1,'',1,'');
+             INSERT INTO sid.sid_files VALUES(1,'{title}.sid',1,1,'{title}',1);
+             INSERT INTO sid.sid_lengths VALUES('{title}','60',NULL);"
+        ))
+        .unwrap();
+        crate::sid::set_favorite(&conn, title, true).unwrap();
+        conn
+    }
+
+    fn eine(conn: &Connection, sql: &str) -> String {
+        conn.query_row(sql, [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn sid_datei_gehoert_dazu() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let alt = mit_sid(&d.join("alt.sqlite"), "gesichert");
+        let zip = d.join("sicherung.zip");
+        backup(&alt, &d.join("media"), &zip, "test").unwrap();
+
+        // Auf einem anderen Rechner mit eigener Bibliothek zurückspielen.
+        let live = d.join("spiele.sqlite");
+        drop(mit_sid(&live, "bisher"));
+        let staged = live.with_extension("wiederherstellung.sqlite");
+        unpack_db(&zip, &staged).unwrap();
+        let conn = swap_in(&live, &staged).unwrap();
+        assert_eq!(
+            eine(&conn, "SELECT group_concat(title) FROM sid.sids"),
+            "gesichert"
+        );
+        assert_eq!(
+            eine(&conn, "SELECT group_concat(md5) FROM sid.sid_favorites"),
+            "gesichert"
+        );
+        assert!(!staged.exists() && !crate::sid::db_path_for(&staged).exists());
+        // Die bisherige Bibliothek liegt vollständig daneben.
+        let vorher = crate::db::open(&live.with_extension("vor-wiederherstellung.sqlite")).unwrap();
+        assert_eq!(
+            eine(&vorher, "SELECT group_concat(title) FROM sid.sids"),
+            "bisher"
+        );
+    }
+
+    #[test]
+    fn sicherung_ohne_sid_datei() {
+        // Wie von 0.9.9: ausgepackt liegt nur die Spieledatenbank da.
+        let dir = tempfile::tempdir().unwrap();
+        let live = dir.path().join("spiele.sqlite");
+        drop(mit_sid(&live, "bisher"));
+        let staged = live.with_extension("wiederherstellung.sqlite");
+        drop(crate::db::open(&staged).unwrap());
+        remove_db(&crate::sid::db_path_for(&staged));
+        let conn = swap_in(&live, &staged).unwrap();
+        assert_eq!(
+            eine(&conn, "SELECT CAST(COUNT(*) AS TEXT) FROM sid.sids"),
+            "0"
+        );
+        assert_eq!(
+            eine(&conn, "SELECT CAST(COUNT(*) AS TEXT) FROM sid.sid_files"),
+            "0"
+        );
+        assert_eq!(eine(&conn, "SELECT md5 FROM sid.sid_favorites"), "bisher");
+        assert_eq!(eine(&conn, "SELECT md5 FROM sid.sid_lengths"), "bisher");
+    }
+
+    #[test]
+    fn fehler_beim_tausch_laesst_alles_wie_es_war() {
+        let dir = tempfile::tempdir().unwrap();
+        let live = dir.path().join("spiele.sqlite");
+        let conn = mit_sid(&live, "bisher");
+        crate::db::create_list(&conn, "Partyspiele").unwrap();
+        drop(conn);
+        // Rest eines früheren Zurückspielens: darf nicht als bisheriger Stand zurückkommen.
+        drop(mit_sid(
+            &live.with_extension("vor-wiederherstellung.sqlite"),
+            "uralt",
+        ));
+        // Ausgepackte Datei fehlt …
+        let staged = live.with_extension("wiederherstellung.sqlite");
+        assert!(swap_in(&live, &staged).is_err());
+        // … oder ist keine Datenbank.
+        std::fs::write(&staged, vec![b'x'; 8192]).unwrap();
+        assert!(swap_in(&live, &staged).is_err());
+        let conn = crate::db::open(&live).unwrap();
+        assert_eq!(crate::db::lists(&conn).unwrap()[0].name, "Partyspiele");
+        assert_eq!(eine(&conn, "SELECT title FROM sid.sids"), "bisher");
+        assert_eq!(eine(&conn, "SELECT md5 FROM sid.sid_favorites"), "bisher");
     }
 }

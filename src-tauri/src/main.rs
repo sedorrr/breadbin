@@ -5,6 +5,7 @@
 //! erledigt `breadbin-core`; hier stehen nur die Befehle für die Oberfläche.
 
 mod devices;
+mod music;
 mod plugins;
 mod scraper;
 
@@ -61,6 +62,11 @@ fn set_language(lang: String) {
 #[tauri::command]
 fn set_source_quick(state: State<AppState>, id: i64, quick: bool) -> CmdResult<()> {
     db::set_source_quick(&state.conn.lock().unwrap(), id, quick).map_err(err)
+}
+
+#[tauri::command]
+fn set_source_games(state: State<AppState>, id: i64, on: bool) -> CmdResult<()> {
+    db::set_source_games(&state.conn.lock().unwrap(), id, on).map_err(err)
 }
 
 #[tauri::command]
@@ -566,14 +572,18 @@ async fn backup_library(
     .map_err(err)
 }
 
-/// Sicherung zurückspielen: ersetzt die Datenbank (die bisherige bleibt als
-/// `spiele.vor-wiederherstellung.sqlite` liegen) und ergänzt die Bilder.
+/// Sicherung zurückspielen: ersetzt die Datenbank und die SID-Datei (die bisherigen bleiben als
+/// `spiele.vor-wiederherstellung.sqlite` und `….sids.sqlite` liegen) und ergänzt die Bilder.
 #[tauri::command]
 async fn restore_library(state: State<'_, AppState>, path: String) -> CmdResult<usize> {
     use breadbin_core::backup;
     let src = PathBuf::from(&path);
     let staged = state.db_path.with_extension("wiederherstellung.sqlite");
-    let _ = std::fs::remove_file(&staged);
+    let clean = || {
+        backup::remove_db(&staged);
+        backup::remove_db(&breadbin_core::sid::db_path_for(&staged));
+    };
+    clean();
     // Erst prüfen und auspacken, dann tauschen – eine kaputte Sicherung lässt alles, wie es ist.
     {
         let (src, out) = (src.clone(), staged.clone());
@@ -581,7 +591,7 @@ async fn restore_library(state: State<'_, AppState>, path: String) -> CmdResult<
             .await
             .map_err(err)?;
         if let Err(e) = unpacked {
-            let _ = std::fs::remove_file(&staged);
+            clean();
             return Err(err(e));
         }
     }
@@ -596,25 +606,14 @@ async fn restore_library(state: State<'_, AppState>, path: String) -> CmdResult<
             &mut *conn,
             Connection::open_in_memory().map_err(err)?,
         ));
-        let keep = state.db_path.with_extension("vor-wiederherstellung.sqlite");
-        let _ = std::fs::remove_file(&keep);
-        std::fs::rename(&state.db_path, &keep).map_err(err)?;
-        for ext in ["sqlite-wal", "sqlite-shm"] {
-            let _ = std::fs::remove_file(state.db_path.with_extension(ext));
-        }
-        let swapped = std::fs::rename(&staged, &state.db_path);
-        *conn = match swapped
-            .map_err(anyhow::Error::from)
-            .and_then(|_| db::open(&state.db_path))
-        {
-            Ok(c) => c,
+        match backup::swap_in(&state.db_path, &staged) {
+            Ok(c) => *conn = c,
             Err(e) => {
-                // Zurück zur bisherigen Datenbank.
-                let _ = std::fs::rename(&keep, &state.db_path);
+                // swap_in hat die bisherige Bibliothek zurückgelegt.
                 *conn = db::open(&state.db_path).map_err(err)?;
                 return Err(err(e));
             }
-        };
+        }
     }
     let media = state.media_dir.clone();
     tauri::async_runtime::spawn_blocking(move || backup::restore_media(&src, &media))
@@ -885,6 +884,16 @@ fn main() {
             add_folder,
             remove_source,
             set_source_quick,
+            set_source_games,
+            music::sid_search,
+            music::sid_details,
+            music::sid_favorite,
+            music::set_source_sids,
+            music::sid_docs_state,
+            music::sid_docs_set,
+            music::sid_docs_reload,
+            music::sid_play,
+            music::sid_stop,
             set_language,
             search,
             details,

@@ -6,6 +6,7 @@
   <a href="#h-devices">Devices (Ultimate, BMC64, BMX, TeensyROM)</a>
   <a href="#h-launch">Launch and insert</a>
   <a href="#h-emu">Emulator</a>
+  <a href="#h-sid">SID music</a>
   <a href="#h-scraper">Descriptions</a>
   <a href="#h-fix">Corrections</a>
   <a href="#h-own">Your own details</a>
@@ -157,9 +158,12 @@ ScreenScraper page) in your browser.</p>
     title screen or in-game picture (320 × 200, without border) – for example for the community data.
     “In-game” takes the next free one of the four in-game slots (if all are full, slot 4 is replaced). The same button
     sits next to every picture slot in “Enter details yourself”.
+    If a game on the Ultimate has set its own colour palette, Breadbin reads it too; the game pauses for a moment, and the
+    command interface must be enabled on the device (otherwise standard colours).
     The Ultimate briefly sends its picture as a video stream; other receivers (such as a jukebox) lose it
     meanwhile. <b>Network cable required:</b> the Ultimate sends the video stream over Ethernet only; a device that is
-    only on Wi-Fi delivers no picture. If no picture arrives despite the cable, a firewall may be blocking incoming UDP
+    only on Wi-Fi delivers no picture. If it uses both cable and Wi-Fi, enter the
+    address of the cable connection for this device. If there is still no picture, a firewall may be blocking the UDP
     packets. BMX delivers its picture through the Remote API (Wi-Fi works too); Breadbin crops the border there using the
     usual VICE dimensions (untested).</li>
   <li><b>Automatic title picture</b> (⚙ Settings, off by default): after “Launch” the app waits the set time
@@ -207,6 +211,31 @@ ScreenScraper page) in your browser.</p>
     Other emulators do not get it.</li>
 </ul>
 
+<h3 id="h-sid">SID music (optional)</h3>
+<ul>
+  <li>Breadbin can also show and play <b>SID music</b>, for example the HVSC (High Voltage SID Collection). When adding a
+    source with <b>＋</b>, choose <b>“Folder with SID music”</b> (reads only SIDs, no games – right for an HVSC) or
+    <b>“Folder with games and SID music”</b>. For an existing source use <b>“Read SID music”</b> or <b>“Don't read games
+    (SID music only)”</b> in its ⋯ menu; Breadbin scans it right away. Otherwise <code>.sid</code> files are ignored.
+    SID-only sources carry the “SID” mark in the list.</li>
+  <li>SIDs are kept in a <b>separate file</b> next to the game database (<code>spiele.sids.sqlite</code>), only on this
+    computer. They are <b>never submitted</b> and do not appear in the game list.</li>
+  <li>As soon as a source reads SIDs, the switch <b>“Games / SID music”</b> appears above the list. The “SID music” view
+    shows title, author, year, number of tunes, length and SID model (2SID/3SID for tunes for several chips); the search
+    also finds STIL text. ☆ marks favourites.</li>
+  <li>The details come from the SID file's header. Breadbin reads the <b>song lengths</b> (<code>Songlengths.md5</code>)
+    and the <b>STIL</b> (<code>STIL.txt</code>, comments and titles of single tunes) from a scanned HVSC by itself
+    (<code>DOCUMENTS</code> folder; the HVSC may also be a direct subfolder of the source). Under “SID music” in ⚙ Settings you can also <b>pick both files by hand</b> – that
+    takes precedence. If a chosen file is not reachable, the last imported data stays. SIDs that are not from the HVSC
+    (different checksum) have no length.</li>
+  <li><b>Playing</b> works on the Ultimate with its own SID player (the tune goes into the launch folder, “Clean launch
+    folder” removes it) and in VICE through <code>vsid</code> if it is next to the configured <code>x64sc</code>. BMC64,
+    BMX, TeensyROM and emulators without <code>vsid</code> get the SID as a small program with a built-in player that
+    starts like a game and shows title, author and tune number. This works with the vast majority of tunes; RSIDs with a
+    BASIC part and very large tunes (over about 50 KB) are refused with a note. Every tune has its own ▶ in the details.
+    “■ Stop” stops the music (on devices like “Stop game”, in VICE the program started by Breadbin is closed).</li>
+</ul>
+
 <h3 id="h-scraper">Descriptions from ScreenScraper (optional)</h3>
 <ul>
   <li>Extra details and pictures from ScreenScraper are optional. You need a free account at <b>screenscraper.fr</b>; user name and password go into ⚙ (the password is
@@ -252,6 +281,11 @@ ScreenScraper page) in your browser.</p>
     dialog). For these, the fields group, party and place replace genre and number of players; credits go under
     “Developer”, e.g. “Code: …, graphics: …, music: …”. The list shows only games by default; the selector next to the
     view switches to “All kinds” or a single kind. Cracktros are not included.</li>
+  <li><b>Requires:</b> games that need extra hardware get ticks under “Requires” in the dialog: Ultimate (runs only there,
+    e.g. because it loads files through the Ultimate DOS), Ultimate Audio, UPIC, REU or REU 16 MB. The list shows this as a
+    badge (“Ultimate · REU 16 MB”); the “Any hardware” selector filters for “Ultimate only”, “Needs REU” or “No extra
+    hardware”. If you start an Ultimate-only game in the emulator or on another device, Breadbin asks first. The
+    information is included when you submit.</li>
   <li><b>Description in German and English:</b> the dialog has one field per language; one is enough. The app shows the
     text in the interface language, or the other one with a note if it is missing. Submitting sends both languages, so
     every Breadbin user reads the text in their language. Genres come from a fixed list and are translated as well.</li>
@@ -381,7 +415,7 @@ ScreenScraper page) in your browser.</p>
 Breadbin” → “Show data folder”). Your game files are only read, never changed; Breadbin only writes to a
 device's launch folder. Passwords are kept in the system keychain, never in the database.</p>
 <p><b>Backup:</b> “About Breadbin” → “Back up library …” saves the database (sources, devices, your own details,
-lists, notes, settings) and all pictures as one ZIP file. “Restore backup …” replaces the current library with it –
+lists, notes, settings), the SID music with its favourites and all pictures as one ZIP file. “Restore backup …” replaces the current library with it –
 for example on a new computer; the previous database stays in the data folder as
 <code>spiele.vor-wiederherstellung.sqlite</code>. Passwords are not included, they live in the keychain.</p>
 <p><b>Portable (Windows):</b> unpack the ZIP version “…-portable.zip”, for example onto a USB stick. Next to

@@ -412,6 +412,16 @@ impl Rest {
             .map(|_| ())
     }
 
+    /// SID abspielen (`songnr` 1-basiert, nur als Query und nur, wenn ≠ 1).
+    pub fn sidplay(&self, path: &str, song: u16) -> Result<()> {
+        let n = song.to_string();
+        let mut q = vec![("file", path)];
+        if song > 1 {
+            q.push(("songnr", n.as_str()));
+        }
+        self.call("PUT", "runners:sidplay", &q).map(|_| ())
+    }
+
     pub fn run_crt(&self, path: &str) -> Result<()> {
         self.call("PUT", "runners:run_crt", &[("file", path)])
             .map(|_| ())
@@ -896,7 +906,7 @@ pub fn is_breadbin_file(name: &str) -> bool {
     };
     matches!(
         ext,
-        "prg" | "crt" | "d64" | "d71" | "d81" | "g64" | "t64" | "p00" | "tap"
+        "prg" | "crt" | "d64" | "d71" | "d81" | "g64" | "t64" | "p00" | "tap" | "sid"
     ) && hash.len() == 8
         && hash
             .chars()
@@ -956,7 +966,7 @@ pub fn connect(dev: &Device, password: &str) -> Result<Remote> {
 
 /// Legt einen Ordner auf dem Gerät Stück für Stück an (MKD legt nur eine Ebene an). Die erste Ebene
 /// ist das Laufwerk und muss es geben.
-fn make_dirs(f: &mut Remote, dir: &str) -> Result<()> {
+pub(crate) fn make_dirs(f: &mut Remote, dir: &str) -> Result<()> {
     let mut path = String::new();
     for part in dir.split('/').filter(|p| !p.is_empty()) {
         path.push('/');
@@ -1790,6 +1800,62 @@ fn launch_bmx(
         device_path,
         copied,
     })
+}
+
+/// Startet ein im Speicher erzeugtes PRG (etwa eine SID mit Abspieler) auf BMC64, BMX, TeensyROM oder
+/// dem Ultimate. `name` ist der Dateiname im Startordner (gleicher Name = gleicher Inhalt). Gibt den Pfad
+/// auf dem Gerät zurück (beim Ultimate leer, der bekommt das PRG direkt in den Speicher).
+pub fn run_prg_bytes(dev: &Device, password: &str, name: &str, data: &[u8]) -> Result<String> {
+    let upload_dir = format!("/{}", dev.upload_dir.trim().trim_matches('/'));
+    let check = |e: anyhow::Error| {
+        e.context(tr!(
+            "Startordner in den Geräte-Einstellungen prüfen",
+            "Check the launch folder in the device settings"
+        ))
+    };
+    if dev.is_bmc64() {
+        let client = Bmc64::new(&dev.host, password);
+        let st = client.status()?;
+        make_dirs(
+            &mut Remote::Bmc64(Bmc64::new(&dev.host, password)),
+            &upload_dir,
+        )
+        .map_err(check)?;
+        let path = format!("{upload_dir}/{name}");
+        client.upload(&path, data)?;
+        if st.cart_detach && !st.cart.is_empty() {
+            let _ = client.detach_cartridge();
+        }
+        client.autostart(&path)?;
+        return Ok(path);
+    }
+    if dev.is_bmx() {
+        let client = Bmx::new(&dev.host, password);
+        let dir = bmx::dir_for(&dev.upload_dir, "PRG");
+        make_dirs(&mut Remote::Bmx(Bmx::new(&dev.host, password)), &dir).map_err(check)?;
+        let path = format!("{dir}/{name}");
+        client.upload_if_missing(&path, data)?;
+        let _ = client.detach_cartridge();
+        client.autostart(&path)?;
+        return Ok(path);
+    }
+    if dev.is_teensyrom() {
+        let client = TeensyRom::new(&dev.host);
+        let path = format!("{upload_dir}/{name}");
+        match client.upload(&path, data, false) {
+            Err(e) if teensyrom::is_busy(&e) => {
+                client.reset_and_wait()?;
+                client.upload(&path, data, false)?;
+            }
+            r => {
+                r.map_err(check)?;
+            }
+        }
+        client.launch(&path)?;
+        return Ok(path);
+    }
+    Rest::new(&dev.host, password).run_prg_data(data)?;
+    Ok(String::new())
 }
 
 /// Start auf dem TeensyROM: Datei in den Startordner hochladen und starten.

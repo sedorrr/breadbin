@@ -2,6 +2,19 @@
 // Neue Fassung oben anfügen: { v, date, de: [...], en: [...] }.
 const VERSIONS = [
   {
+    v: "0.9.10", date: "2026-12-23",
+    de: ["SID-Musik (freiwillig, nur lokal): eigene Ansicht, HVSC-Songlängen und STIL, Favoriten",
+      "SIDs abspielen auf Ultimate, BMC64, BMX, TeensyROM und in VICE, mit Stopp-Knopf",
+      "„＋“ bei den Quellen: Ordner mit Spielen, SID-Musik oder beidem",
+      "Merkmal „Benötigt“: Spiele nur für den Ultimate, mit REU …, mit Filter und Rückfrage beim Start",
+      "Bildschirmfotos vom Ultimate: richtige Farben bei Spielen mit eigener Palette, unter Windows ohne Firewall-Freigabe"],
+    en: ["SID music (optional, local only): own view, HVSC song lengths and STIL, favourites",
+      "Play SIDs on Ultimate, BMC64, BMX, TeensyROM and in VICE, with a stop button",
+      "“＋” for sources: folder with games, SID music or both",
+      "“Requires” field: games only for the Ultimate, with REU …, with filter and a prompt at launch",
+      "Screenshots from the Ultimate: correct colours for games with their own palette, no firewall exception needed on Windows"],
+  },
+  {
     v: "0.9.9", date: "2026-12-18",
     de: ["Erweiterungen (Plugins): Abgleich, Spielstände sichern, Fernbedienung, Merkzettel, C64-Farben – mit eigener Anleitung",
       "Seitenleiste aufgeräumt: Gerätestatus vor dem Namen, Startziel sichtbar, Abschnitt „Gemeinschaftsdaten“",

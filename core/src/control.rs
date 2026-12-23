@@ -148,7 +148,8 @@ pub fn screen(t: &Target, password: &str, crop: bool) -> Result<Vec<u8>> {
                 Duration::from_secs(6),
                 Duration::from_millis(300),
             )?;
-            screenshot::to_png(&f, crop)
+            // Livebild in Standardfarben: Die Palette zu lesen hielte das Spiel bei jedem Bild kurz an.
+            screenshot::to_png(&f, crop, &screenshot::PALETTE)
         }
     }
 }

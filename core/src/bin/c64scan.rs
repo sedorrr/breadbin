@@ -2,7 +2,8 @@
 //!
 //! c64scan --help                             diese Hilfe
 //! c64scan <datenbank.sqlite> [--quick] <ordner>...   Ordner aufnehmen und scannen
-//!                                            (--quick: Schnellscan für diese Ordner einschalten)
+//!                                            (--quick: Schnellscan für diese Ordner einschalten,
+//!                                             --sids: SID-Musik einlesen, eigene Datei <db>.sids.sqlite)
 //! c64scan <datenbank.sqlite> --groups [<text>]          zusammengefasste Spiele zeigen
 //! c64scan <datenbank.sqlite> --show <text> Suchen und Details ausgeben
 //!
@@ -27,6 +28,7 @@
 //! c64scan <db> --own-image <bilderordner> <art> <bild> <sha1>...   eigenes Bild setzen (ss, sstitle, box-2D, ss2–ss4)
 //! c64scan <db> --own-json <datei.json> [liste]   eigene Angaben einspielen ([{sha1s:[…], title, year, …}], ersetzt abgerufene);
 //!                                            Inhalte mit eigenen Angaben bleiben unberührt, optional in eine Liste
+//! c64scan <db> --requires <werte|-> <sha1> …   Zusatzhardware setzen (ultimate, ultimate_audio, upic, reu, reu16m; „-“ = keine)
 //!
 //! Ein Ordner kann auch auf einem Ultimate-Gerät liegen: `ftp://192.0.2.168/USB2/Spiele`,
 //! oder auf einem BMC64: `bmc64://192.0.2.170/SD/Spiele`, auf einem TeensyROM:
@@ -179,16 +181,26 @@ fn main() -> Result<()> {
         }
         let frame =
             breadbin_core::screenshot::capture(host, "", std::time::Duration::from_secs(6))?;
+        let empfangen = t.elapsed();
+        let palette =
+            breadbin_core::screenshot::device_palette(&breadbin_core::launch::Rest::new(host, ""));
         let png = breadbin_core::screenshot::to_png(
             &frame,
             rest.get(3).map(String::as_str) != Some("voll"),
+            &palette.unwrap_or(breadbin_core::screenshot::PALETTE),
         )?;
         std::fs::write(out, &png)?;
         println!(
-            "{out}: 384×{} empfangen in {:.1} s, {} Byte PNG",
+            "{out}: 384×{} empfangen in {:.1} s, {} Byte PNG, {} ({:.1} s)",
             frame.height,
-            t.elapsed().as_secs_f64(),
-            png.len()
+            empfangen.as_secs_f64(),
+            png.len(),
+            if palette.is_some() {
+                "eigene Palette des Geräts"
+            } else {
+                "Standardfarben"
+            },
+            (t.elapsed() - empfangen).as_secs_f64()
         );
         return Ok(());
     }
@@ -366,6 +378,29 @@ fn main() -> Result<()> {
         );
         return Ok(());
     }
+    // Zusatzhardware setzen: --requires <werte|-> <sha1> … (Werte wie „upic,reu16m“, „-“ = keine; nur Inhalte mit Angaben)
+    if rest.first().map(String::as_str) == Some("--requires") && rest.len() >= 3 {
+        let value = db::normalize_requires(if rest[1] == "-" { "" } else { &rest[1] });
+        let mut n = 0;
+        for sha1 in &rest[2..] {
+            n += conn.execute(
+                "UPDATE metadata SET requires = ? WHERE sha1 = ? AND status = 'ok'",
+                rusqlite::params![value, sha1],
+            )?;
+        }
+        println!(
+            "{n} Inhalte: benötigt {}",
+            value.as_deref().unwrap_or("nichts")
+        );
+        return Ok(());
+    }
+    // SID als PRG mit Abspieler: --sid-prg <datei.sid> <stück> <ziel.prg> (die Datenbank bleibt unberührt)
+    if rest.first().map(String::as_str) == Some("--sid-prg") && rest.len() >= 4 {
+        let prg = breadbin_core::sidprg::to_prg(&std::fs::read(&rest[1])?, rest[2].parse()?)?;
+        std::fs::write(&rest[3], &prg)?;
+        println!("{} Bytes geschrieben", prg.len());
+        return Ok(());
+    }
     if rest.first().map(String::as_str) == Some("--share-import") {
         let mut conn = conn;
         let r = breadbin_core::share::import(&mut conn, Path::new(&rest[1]), Path::new(&rest[2]))?;
@@ -535,8 +570,9 @@ fn main() -> Result<()> {
         return Ok(());
     }
 
-    let quick = rest.first().map(String::as_str) == Some("--quick");
-    for folder in rest.iter().skip(quick as usize) {
+    let quick = rest.iter().any(|a| a == "--quick");
+    let sids = rest.iter().any(|a| a == "--sids");
+    for folder in rest.iter().filter(|a| *a != "--quick" && *a != "--sids") {
         let id = match ftp_target(folder) {
             Some((host, path)) => db::add_device_source(
                 &conn,
@@ -548,6 +584,9 @@ fn main() -> Result<()> {
             None => db::add_local_source(&conn, Path::new(folder))?,
         };
         db::set_source_quick(&conn, id, quick)?;
+        if sids {
+            db::set_source_sids(&conn, id, true)?;
+        }
         let t = std::time::Instant::now();
         let mut last = std::time::Instant::now();
         let p = scan::scan_source(&conn, id, "", &AtomicBool::new(false), &mut |p| {
@@ -568,6 +607,9 @@ fn main() -> Result<()> {
             p.errors.len(),
             t.elapsed()
         );
+        if p.sids > 0 || !p.notes.is_empty() {
+            println!("  SIDs gelesen: {}; {}", p.sids, p.notes.join(" "));
+        }
         for e in p.errors.iter().take(20) {
             println!("  ! {e}");
         }

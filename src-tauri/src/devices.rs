@@ -284,13 +284,13 @@ pub async fn capture_screen(
                 .screenshot_png(crop)
                 .map_err(err);
         }
-        let frame = screenshot::capture(
+        screenshot::capture_png(
             &dev.host,
             &device_password(&dev.host),
             Duration::from_secs(6),
+            crop,
         )
-        .map_err(err)?;
-        screenshot::to_png(&frame, crop).map_err(err)
+        .map_err(err)
     })
     .await
     .map_err(err)??;

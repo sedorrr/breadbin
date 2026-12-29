@@ -16,9 +16,10 @@ English first, German below each version. / Englisch zuerst, Deutsch jeweils dar
   BMC64 schaltet für ein Spiel vom C64 auf Plus/4 oder VC20 um (etwa eine halbe Minute, beim nächsten Spiel bis zu einer
   Minute) und für ein C64-Spiel wieder zurück. Die ROMs dieser Systeme müssen auf der Karte liegen,
   Plus/4-Module starten nur in VICE.
-- Community data per system: Settings choose which systems are loaded (default: C64 only). Entries for the new systems are
-  not submitted yet, exchange files work. / Gemeinschaftsdaten je System: Die Einstellungen legen fest, für welche Systeme
-  geladen wird (Vorgabe: nur C64). Einträge der neuen Systeme werden noch nicht eingesandt, Austauschdateien gehen.
+- Community data for all four systems, one file each: loaded for the C64 and for every system in your library, selectable
+  in the settings. Own entries for the new systems can be submitted too. / Gemeinschaftsdaten für alle vier Systeme, je
+  System eine Datei: geladen wird für den C64 und jedes System deiner Bibliothek, wählbar in den Einstellungen. Eigene
+  Einträge zu den neuen Systemen lassen sich ebenfalls einsenden.
 - C64EMUL8R as a further emulator: all formats except D71/D81, REU images, “Insert” without a restart. / C64EMUL8R als
   weiterer Emulator: alle Formate außer D71/D81, REU-Abbilder, „Einlegen“ ohne Neustart.
 - Ultimate 64 and Elite I/II with firmware 3.16 or later: screenshots and the live picture use a game's own colours without

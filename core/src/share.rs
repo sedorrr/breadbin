@@ -546,12 +546,6 @@ pub fn without_known(conn: &Connection, games: Vec<Shareable>) -> Result<(Vec<Sh
     Ok((out, known))
 }
 
-/// Nimmt der Server Einträge dieser Plattform an? Bisher nur C64; die anderen bleiben auf dem Rechner und lassen sich
-/// als Austauschdatei weitergeben.
-fn submission_open(g: &SharedGame) -> bool {
-    g.platform.is_empty()
-}
-
 /// Was „Beitrag einsenden“ schickt: nur Neues und Geändertes (oder mit `all` alle eigenen Einträge), jeweils ohne
 /// das, was die Gemeinschaftsdaten schon enthalten.
 pub fn submittable(conn: &Connection, all: bool) -> Result<Vec<Shareable>> {
@@ -560,10 +554,6 @@ pub fn submittable(conn: &Connection, all: bool) -> Result<Vec<Shareable>> {
     } else {
         pending_submission(conn)?
     };
-    let games = games
-        .into_iter()
-        .filter(|(g, _)| submission_open(g))
-        .collect();
     Ok(without_known(conn, games)?.0)
 }
 
@@ -639,11 +629,8 @@ pub fn export_games(
 /// „Beitrag vorbereiten“: schreibt `games/` und `images/` in einen Ordner, z. B. die Arbeitskopie
 /// eines Forks der Gemeinschaftsdatenbank. Vorhandene Dateien derselben Spiele werden ersetzt, ein
 /// vorhandener Kopf bleibt; fehlt er, wird er angelegt. Gibt die Zahl der Spiele zurück.
-///
-/// Die Gemeinschaftsdatenbank enthält bisher nur C64-Einträge; andere Plattformen bleiben draußen.
 pub fn export_dir(conn: &Connection, media_dir: &Path, dir: &Path, app: &str) -> Result<usize> {
-    let mut games = shareable(conn)?;
-    games.retain(|(g, _)| submission_open(g));
+    let games = shareable(conn)?;
     ensure!(!games.is_empty(), nothing_to_share());
     let manifest = (!dir.join(MANIFEST).exists()).then(|| Manifest {
         format: FORMAT.into(),
@@ -1018,18 +1005,6 @@ pub fn nothing_new() -> anyhow::Error {
     ))
 }
 
-/// Wie [`nothing_new`]; gibt es eigene Einträge für Systeme, deren Einsenden noch nicht geht, steht das dabei.
-pub fn nothing_new_for(conn: &Connection) -> anyhow::Error {
-    let closed = shareable(conn).is_ok_and(|g| g.iter().any(|(g, _)| !submission_open(g)));
-    if !closed {
-        return nothing_new();
-    }
-    anyhow::anyhow!(tr!(
-        "Nichts Neues einzusenden. Einsenden geht bisher nur für C64-Spiele; Angaben zu anderen Systemen lassen sich als Austauschdatei weitergeben.",
-        "Nothing new to submit. So far only C64 games can be submitted; details for other systems can be shared as an exchange file."
-    ))
-}
-
 /// Ein Eintrag mit Lücken vor dem Einsenden (nur Hinweis, Einsenden bleibt möglich).
 #[derive(Debug, Serialize, Default, Clone)]
 pub struct GapEntry {
@@ -1294,14 +1269,15 @@ pub fn community_url_for(c64_url: &str, platform: &str) -> Option<String> {
 /// Einstellung: Plattformen, deren Gemeinschaftsdaten geladen werden (Kennungen, durch Komma getrennt).
 pub const COMMUNITY_SYSTEMS: &str = "community_systems";
 
-/// Gewählte Plattformen in fester Reihenfolge; ohne Einstellung nur der C64. „-“ = keine.
+/// Gewählte Plattformen in fester Reihenfolge; „-“ = keine. Ohne Einstellung der C64 und jedes System, zu dem die
+/// Bibliothek etwas enthält: Wer nur C64 sammelt, lädt nur C64, und ein neuer Amiga-Ordner bringt seine Daten mit.
 pub fn community_systems(conn: &Connection) -> Vec<&'static str> {
     let set = crate::db::get_setting(conn, COMMUNITY_SYSTEMS)
         .ok()
         .flatten()
         .unwrap_or_default();
     if set.trim().is_empty() {
-        return vec![crate::db::DEFAULT_PLATFORM];
+        return default_community_systems(conn);
     }
     let set: Vec<&str> = set.split(',').map(str::trim).collect();
     crate::db::PLATFORMS
@@ -1311,14 +1287,37 @@ pub fn community_systems(conn: &Connection) -> Vec<&'static str> {
         .collect()
 }
 
-/// Auswahl speichern (siehe [`community_systems`]).
+fn default_community_systems(conn: &Connection) -> Vec<&'static str> {
+    let used = crate::db::platforms_in_use(conn).unwrap_or_default();
+    crate::db::PLATFORMS
+        .iter()
+        .map(|p| p.id)
+        .filter(|p| *p == crate::db::DEFAULT_PLATFORM || used.contains(p))
+        .collect()
+}
+
+/// Gibt es ein gewähltes System, dessen Gemeinschaftsdaten noch nie abgefragt wurden? Dann nicht erst nach einer Woche
+/// nachsehen.
+pub fn community_system_new(conn: &Connection) -> bool {
+    community_systems(conn).iter().any(|p| {
+        crate::db::get_setting(conn, &community_created_key(p))
+            .ok()
+            .flatten()
+            .is_none()
+    })
+}
+
+/// Auswahl speichern (siehe [`community_systems`]). Entspricht sie der Vorgabe, bleibt es bei der Vorgabe – sonst
+/// hielte jedes Speichern der Einstellungen die Auswahl fest, und später hinzugefügte Systeme kämen nicht dazu.
 pub fn save_community_systems(conn: &Connection, systems: &[String]) -> Result<()> {
     let list: Vec<&str> = crate::db::PLATFORMS
         .iter()
         .map(|p| p.id)
         .filter(|p| systems.iter().any(|s| s == p))
         .collect();
-    let value = if list.is_empty() {
+    let value = if list == default_community_systems(conn) {
+        String::new()
+    } else if list.is_empty() {
         "-".to_string()
     } else {
         list.join(",")
@@ -2932,7 +2931,7 @@ mod tests {
     }
 
     #[test]
-    fn c16_austausch_ohne_einsenden() {
+    fn c16_austausch_und_einsenden() {
         let (dir, conn) = library(&["eigen.prg", "normal.prg"]);
         let media = dir.path().join("media");
         let (c16, c64) = (sha1_of(&conn, "eigen"), sha1_of(&conn, "normal"));
@@ -2950,14 +2949,19 @@ mod tests {
             Some("plus4"),
         )
         .unwrap();
-        // Einsenden und „Beitrag vorbereiten“ nur für den C64, die Austauschdatei enthält beide.
+        // Einsenden, „Beitrag vorbereiten“ und Austauschdatei enthalten beide, der C64 ohne die Felder.
         for all in [false, true] {
-            let out = submittable(&conn, all).unwrap();
-            assert_eq!(out.len(), 1);
-            assert_eq!(out[0].0.title, "Paradroid");
+            let mut out: Vec<_> = submittable(&conn, all)
+                .unwrap()
+                .into_iter()
+                .map(|(g, _)| (g.title, g.platform, g.model))
+                .collect();
+            out.sort();
+            let s = |a: &str, b: &str, c: &str| (a.to_string(), b.to_string(), c.to_string());
+            assert_eq!(out, [s("Archon", "c16", "plus4"), s("Paradroid", "", "")]);
         }
         let repo = dir.path().join("repo");
-        assert_eq!(export_dir(&conn, &media, &repo, "t").unwrap(), 1);
+        assert_eq!(export_dir(&conn, &media, &repo, "t").unwrap(), 2);
         let zip = dir.path().join("teilen.zip");
         assert_eq!(export(&conn, &media, &zip, "t").unwrap(), 2);
         // Beim Empfänger, dessen Quelle als C64 gilt, kommen Plattform und Modell mit.
@@ -2994,5 +2998,25 @@ mod tests {
         assert_eq!(community_systems(&conn), ["c64", "c16"]);
         save_community_systems(&conn, &[]).unwrap();
         assert!(community_systems(&conn).is_empty());
+        assert!(!community_system_new(&conn));
+    }
+
+    /// Ohne Auswahl von Hand kommen Systeme der Bibliothek dazu; eine Auswahl von Hand bleibt.
+    #[test]
+    fn gemeinschaftsdaten_folgen_der_bibliothek() {
+        let (_dir, conn) = library(&["eigen.prg", "normal.prg"]);
+        let c16 = sha1_of(&conn, "eigen");
+        // Einstellungen speichern, ohne an den Systemen etwas zu ändern: bleibt die Vorgabe.
+        save_community_systems(&conn, &["c64".into()]).unwrap();
+        db::set_setting(&conn, &community_created_key("c64"), "1").unwrap();
+        assert!(!community_system_new(&conn));
+        db::set_platform_choice(&conn, std::slice::from_ref(&c16), Some("c16"), None).unwrap();
+        assert_eq!(community_systems(&conn), ["c64", "c16"]);
+        assert!(community_system_new(&conn), "C16-Daten noch nie geladen");
+        db::set_setting(&conn, &community_created_key("c16"), "0").unwrap();
+        assert!(!community_system_new(&conn));
+        // Von Hand abgewählt: bleibt abgewählt.
+        save_community_systems(&conn, &["c64".into()]).unwrap();
+        assert_eq!(community_systems(&conn), ["c64"]);
     }
 }

@@ -52,7 +52,8 @@ Breadbin has been tested with these projects:
 - **Screenshot** from an Ultimate 64 / C64 Ultimate via its video stream (Ethernet only)
 - **Community:** share the details you wrote yourself as an exchange file and read other people’s
   files – matched by checksum, no account needed. Shared details are licensed under CC BY-SA 4.0.
-  “Update community data” loads the shared community database from 8bitcavern.de.
+  “Update community data” loads the shared community database from 8bitcavern.de
+  (C64, C16/Plus4, VIC-20, Amiga).
 - **Privacy:** at most once a day the app checks 8bitcavern.de for a new version. The server only counts these
   requests per day and app version (plus package downloads); no IP addresses, IDs or cookies are stored.
 - **ScreenScraper.fr (optional):** descriptions, genres, ratings and pictures, matched by checksum

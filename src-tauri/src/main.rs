@@ -332,7 +332,7 @@ async fn community_load(
                 .map_err(err)?;
                 total.get_or_insert_default().add(report);
             }
-            // Für den C64 bleibt ein fehlender Stand ein Fehler, andere Systeme kommen erst noch.
+            // Für den C64 bleibt ein fehlender Stand ein Fehler; ein eigener Server hat vielleicht nicht jedes System.
             None if id == db::DEFAULT_PLATFORM => {
                 return Err(tr!(
                     "Gemeinschaftsdaten nicht gefunden (Fehler 404). Bitte die Adresse in den Einstellungen prüfen.",
@@ -343,7 +343,13 @@ async fn community_load(
                 "Für {name} gibt es noch keine Gemeinschaftsdaten.",
                 "There is no community data for {name} yet."
             )),
-            None => {}
+            // Merken, dass gefragt wurde (siehe `share::community_system_new`); nächster Versuch wie üblich in einer Woche.
+            None => {
+                let conn = state.conn.lock().unwrap();
+                if db::get_setting(&conn, &key).map_err(err)?.is_none() {
+                    db::set_setting(&conn, &key, "0").map_err(err)?;
+                }
+            }
         }
     }
     // Merken, damit die selbsttätige Aktualisierung erst in einer Woche wieder nachsieht.
@@ -430,8 +436,8 @@ fn due(conn: &Connection, key: &str, secs: i64) -> bool {
     unix_now() - last >= secs
 }
 
-/// Beim Start: Gemeinschaftsdaten selbst aktualisieren, wenn eingeschaltet und die letzte Prüfung
-/// eine Woche her ist. Erst `stand.json` (klein) vergleichen, nur bei neuem Stand die Datei laden.
+/// Beim Start und nach einem Scan: Gemeinschaftsdaten selbst aktualisieren, wenn eingeschaltet und die letzte Prüfung
+/// eine Woche her oder ein System neu dazugekommen ist. Erst `stand.json` (klein) vergleichen, nur bei neuem Stand die Datei laden.
 /// `None` = nichts zu tun.
 #[tauri::command]
 async fn community_auto_update(
@@ -440,7 +446,8 @@ async fn community_auto_update(
 ) -> CmdResult<Option<share::ImportReport>> {
     {
         let conn = state.conn.lock().unwrap();
-        if !scraper::flag_on(&conn, "community_auto") || !due(&conn, "community_checked", 7 * 86400)
+        if !scraper::flag_on(&conn, "community_auto")
+            || !(due(&conn, "community_checked", 7 * 86400) || share::community_system_new(&conn))
         {
             return Ok(None);
         }
@@ -538,7 +545,7 @@ async fn community_submit(
             .filter(|g| !skip.contains(&g.0.sha1))
             .collect();
         if games.is_empty() {
-            return Err(share::nothing_new_for(&conn).to_string());
+            return Err(share::nothing_new().to_string());
         }
         share::submission_chunks(games, &state.media_dir)
     };

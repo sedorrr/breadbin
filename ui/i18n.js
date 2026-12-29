@@ -42,7 +42,7 @@ const EN = {
   "System ändern …": "Change system …",
   "System für {n} Spiele geändert.": "Changed the system for {n} games.",
   "Gemeinschaftsdaten laden für": "Load community data for",
-  "Jedes System hat eine eigene Datei; geladen wird nur, was hier angehakt ist.": "Each system has its own file; only the ones ticked here are loaded.",
+  "Jedes System hat eine eigene Datei; geladen wird nur, was hier angehakt ist. Fügst du Spiele eines weiteren Systems hinzu, kommt es von selbst dazu, solange du die Auswahl nicht änderst.": "Each system has its own file; only the ones ticked here are loaded. If you add games for another system, it is ticked by itself unless you have changed the selection.",
   "Amiga-Spiele starten in Amiberry, WinUAE, FS-UAE oder vAmiga: in den Einstellungen als Emulator eintragen.": "Amiga games launch in Amiberry, WinUAE, FS-UAE or vAmiga: add one as an emulator in Settings.",
   "Spiele für {system} starten mit VICE: in den Einstellungen als Emulator eintragen.": "Games for {system} launch with VICE: add it as an emulator in Settings.",
   "Teilen": "Share",

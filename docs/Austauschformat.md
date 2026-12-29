@@ -51,7 +51,7 @@ GitHub Repositorys herunter); Breadbin findet `breadbin-share.json` auch eine Eb
 | `group`, `party` | nein | bei anderen Arten als Spielen: Gruppe bzw. Party (Text); Mitwirkende stehen in `developer`, z. B. `Code: …, Grafik: …, Musik: …` |
 | `place` | nein | Platzierung auf der Party, ganze Zahl 1–999 |
 | `platform` | nein | Plattform: fehlt beim C64, `c16` = C16/C116/Plus/4, `vc20` = VC20, `amiga` = Amiga (seit 0.10.0). Unbekannte Werte lehnt eine Fassung ab. Andere Plattformen kommen in eigene Dateien `breadbin-db-<plattform>.zip` (z. B. `breadbin-db-c16.zip`), nie in `breadbin-db.zip` |
-| `model` | nein | Modell der Plattform, nur wenn es nicht die Vorgabe ist; bei `c16`: `plus4` (Vorgabe) oder `c16`; bei `vc20` die Speicherstufe: `3k`, `8k`, `16k`, `24k`, `32k`, `35k` (ohne Angabe schlägt Breadbin sie vor) |
+| `model` | nein | Modell der Plattform, nur wenn es nicht die Vorgabe ist; bei `c16`: `plus4` (Vorgabe) oder `c16`; bei `vc20` die Speicherstufe: `none` (ohne Erweiterung), `3k`, `8k`, `16k`, `24k`, `32k`, `35k`, `b5` (+8K ab $A000; ohne Angabe schlägt Breadbin sie vor); bei `amiga`: `a500`, `a500plus`, `a600`, `a1000`, `a1200`, `a2000`, `a4000`, `cd32` (ohne Angabe Amiga 500) |
 | `requires` | nein | Zusatzhardware (seit 0.9.10), Liste aus `ultimate` (läuft nur auf dem Ultimate, aus anderen Gründen, z. B. Ultimate-DOS), `ultimate_audio`, `upic`, `reu`, `reu16m` (REU mit 16 MB, schließt `reu` ein); fehlt, wenn nichts nötig ist. Ältere Fassungen überlesen das Feld, unbekannte Werte überliest die App |
 
 `genres` und `players` gelten nur für Spiele.
@@ -115,7 +115,9 @@ included), `group` and `party` (text, for kinds other than games; credits go int
 graphics: …, music: …`), `place` (party placing, whole number 1–999), `platform` (absent for the C64, `c16` = C16/C116/Plus/4, `vc20` = VIC-20, `amiga` = Amiga, since 0.10.0; unknown
 values are refused; other platforms go into separate files
 `breadbin-db-<platform>.zip`, never into `breadbin-db.zip`), `model` (only if not the default; for `c16`: `plus4`
-(default) or `c16`), `requires` (since 0.9.10: extra hardware, a list of
+(default) or `c16`; for `vc20` the memory expansion: `none`, `3k`, `8k`, `16k`, `24k`, `32k`, `35k`, `b5` (+8K at
+$A000); for `amiga`: `a500`, `a500plus`, `a600`, `a1000`, `a1200`,
+`a2000`, `a4000`, `cd32` (Amiga 500 if absent)), `requires` (since 0.9.10: extra hardware, a list of
 `ultimate` (runs only on the Ultimate for other reasons, e.g. Ultimate DOS), `ultimate_audio`, `upic`, `reu`, `reu16m`
 (16 MB REU, implies `reu`); absent when nothing is needed; the app skips unknown values). `genres` and `players` only apply to games.
 

@@ -383,6 +383,7 @@ listen("scan-finished", async () => {
   await loadScraperSettings();
   showScanSummary(scanResults);
   scanResults = [];
+  autoCommunityUpdate(); // Ordner für ein neues System: dessen Gemeinschaftsdaten gleich holen
 });
 
 // Meldung nach dem Scan: was neu dazugekommen ist und was fehlt. Beim ersten Scan einer Quelle ist alles neu –
@@ -2083,6 +2084,7 @@ async function saveSettings() {
     },
   });
   await loadScraperSettings();
+  autoCommunityUpdate(); // System neu angehakt: gleich laden
   // Emulator ein- oder ausgeschaltet: Startleiste der offenen Details neu aufbauen.
   if (selectedSha1) await showDetails(selectedSha1);
 }
@@ -3454,7 +3456,18 @@ async function backgroundChecks() {
   } catch (e) {
     console.warn("Versionsprüfung:", e);
   }
+  await autoCommunityUpdate();
+  try {
+    await checkSubmissionDecisions();
+  } catch (e) {
+    console.warn("Stand der Einsendungen:", e);
+  }
+}
+
+// Gemeinschaftsdaten selbst aktualisieren: beim Start (höchstens wöchentlich) und sobald ein System dazugekommen ist.
+async function autoCommunityUpdate() {
   const btnCommunity = $("#btn-community-update");
+  if (btnCommunity.disabled) return; // läuft schon
   try {
     btnCommunity.disabled = true;
     communityProgress(true);
@@ -3473,11 +3486,6 @@ async function backgroundChecks() {
     console.warn("Gemeinschaftsdaten:", e);
   } finally {
     btnCommunity.disabled = false;
-  }
-  try {
-    await checkSubmissionDecisions();
-  } catch (e) {
-    console.warn("Stand der Einsendungen:", e);
   }
 }
 

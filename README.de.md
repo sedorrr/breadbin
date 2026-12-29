@@ -52,7 +52,7 @@ Breadbin ist mit diesen Projekten geprüft:
 - **Bildschirmfoto** von einem Ultimate 64 / einem C64 Ultimate über den Videostrom (nur über Ethernet)
 - **Gemeinschaft:** selbst geschriebene Angaben als Austauschdatei teilen und die anderer einlesen –
   zugeordnet über die Prüfsumme, ohne Konto. Geteilte Angaben stehen unter CC BY-SA 4.0.
-  „Gemeinschaftsdaten aktualisieren“ lädt die gemeinsame Datenbank von 8bitcavern.de.
+  „Gemeinschaftsdaten aktualisieren“ lädt die gemeinsame Datenbank von 8bitcavern.de (C64, C16/Plus4, VC20, Amiga).
 - **Datenschutz:** Höchstens einmal am Tag fragt die App bei 8bitcavern.de nach einer neuen Fassung. Der Server zählt
   diese Abrufe nur je Tag und App-Version (dazu die Downloads der Pakete); IP-Adressen, Kennungen oder Cookies werden
   nicht gespeichert.

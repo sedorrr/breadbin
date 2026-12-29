@@ -12,6 +12,9 @@ einem Ultimate 64, einem C64 Ultimate, einem 1541 Ultimate II+ oder auf BMC64 (R
 Die Oberfläche gibt es auf Deutsch und Englisch (nach Systemsprache, umschaltbar in den Einstellungen),
 eine Anleitung ist eingebaut (Knopf „?“ oder F1).
 
+Der C64 steht an erster Stelle, Breadbin verwaltet aber auch Spiele für **C16/Plus4, VC20 und Amiga** (seit 0.10.0):
+C16/Plus4 und VC20 starten in VICE oder auf BMC64, der Amiga in Amiberry, WinUAE, FS-UAE oder vAmiga mit eigenen Kickstart-ROMs.
+
 ## Funktioniert mit
 
 Breadbin ist mit diesen Projekten geprüft:
@@ -46,7 +49,7 @@ Breadbin ist mit diesen Projekten geprüft:
 **Beschreibungen und Bilder**
 - **Eigene Angaben gehen vor:** Titel, Jahr, Herausgeber, Entwickler, Genre, Spieler, Beschreibung und
   eigene Bilder (Titelbild, Spielszene, Verpackung) – für eine oder alle Fassungen eines Spiels
-- **Bildschirmfoto** von einem Ultimate 64 / einem C64 Ultimate über den Videostrom (nur mit Netzwerkkabel)
+- **Bildschirmfoto** von einem Ultimate 64 / einem C64 Ultimate über den Videostrom (nur über Ethernet)
 - **Gemeinschaft:** selbst geschriebene Angaben als Austauschdatei teilen und die anderer einlesen –
   zugeordnet über die Prüfsumme, ohne Konto. Geteilte Angaben stehen unter CC BY-SA 4.0.
   „Gemeinschaftsdaten aktualisieren“ lädt die gemeinsame Datenbank von 8bitcavern.de.
@@ -85,7 +88,7 @@ Breadbin ist mit diesen Projekten geprüft:
   Diskwechsel, Spielstände, Bildschirmfotos, Netzsuche
 
 **Emulator**
-- Spiele auch ohne Ultimate in einem Emulator auf dem Rechner starten, etwa VICE (`x64sc`) – alle Formate
+- Spiele auch ohne Ultimate in einem Emulator auf dem Rechner starten, etwa VICE (`x64sc`), Denise oder C64EMUL8R – alle Formate
   einschließlich TAP, auch aus ZIP-Archiven; Spielstände bleiben in der Kopie erhalten, Diskettenreihen bekommen
   eine Wechselliste. Andere Emulatoren lassen sich über eine eigene Aufrufzeile einbinden.
 

@@ -142,14 +142,13 @@ pub fn screen(t: &Target, password: &str, crop: bool) -> Result<Vec<u8>> {
         Target::Device(d) if d.is_bmc64() => Bmc64::new(&d.host, password).screenshot_png(crop),
         Target::Device(d) if d.is_bmx() => Bmx::new(&d.host, password).screenshot_png(crop),
         Target::Device(d) => {
-            let f = screenshot::live_frame(
+            let shot = screenshot::live_frame(
                 &d.host,
                 password,
                 Duration::from_secs(6),
                 Duration::from_millis(300),
             )?;
-            // Livebild in Standardfarben: Die Palette zu lesen hielte das Spiel bei jedem Bild kurz an.
-            screenshot::to_png(&f, crop, &screenshot::PALETTE)
+            screenshot::to_png(&shot.frame, crop, &shot.colors())
         }
     }
 }

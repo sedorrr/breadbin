@@ -3,6 +3,7 @@
 //! Liegt neben der Startdatei eine `.reu` mit gleichem Namen, lädt Breadbin sie mit:
 //! - VICE: `-reu -reusize <KB> -reuimage <datei> +reuimagerw` (das Abbild bleibt unverändert),
 //! - Denise: `-reu <KB> <datei.reu>` vor der Startdatei (Denise erkennt das Abbild an der Endung),
+//! - C64EMUL8R: `-reu -reusize <KB> -reuimage <datei>` (schreibt nie zurück),
 //! - Ultimate: Datei auf den Stick, REU und Command Interface per REST einschalten (nur im RAM,
 //!   nicht ins Flash), REU-Größe passend setzen, dann lädt ein kleiner Lader (`core/c64/reu.asm`)
 //!   die Datei über die UCI ins REU. Danach startet das Spiel wie gewohnt; der REU-Inhalt übersteht
@@ -191,7 +192,7 @@ pub fn loader(path: &str, len: u64) -> Result<Vec<u8>> {
     Ok(prg)
 }
 
-/// Optionen für den Emulator: VICE und Denise; andere Emulatoren bekommen nichts.
+/// Optionen für den Emulator: VICE, Denise und C64EMUL8R; andere Emulatoren bekommen nichts.
 pub fn emulator_args(emulator: &str, image: &Path, size: u64) -> Option<Vec<String>> {
     let kb = size_kb(size).to_string();
     let img = image.to_string_lossy().into_owned();
@@ -206,6 +207,15 @@ pub fn emulator_args(emulator: &str, image: &Path, size: u64) -> Option<Vec<Stri
         ])
     } else if crate::emulator::is_denise(emulator) {
         Some(vec!["-reu".into(), kb, img])
+    } else if crate::emulator::is_emul8r(emulator) {
+        // Liest das Abbild nur ein und schreibt nie zurück.
+        Some(vec![
+            "-reu".into(),
+            "-reusize".into(),
+            kb,
+            "-reuimage".into(),
+            img,
+        ])
     } else {
         None
     }
@@ -275,6 +285,10 @@ mod tests {
         assert_eq!(
             emulator_args("/Applications/denise.app", img, 200_000).unwrap(),
             ["-reu", "256", "/tmp/a.reu"]
+        );
+        assert_eq!(
+            emulator_args("/Applications/C64EMUL8R.app", img, 200_000).unwrap(),
+            ["-reu", "-reusize", "256", "-reuimage", "/tmp/a.reu"]
         );
         assert!(emulator_args("/opt/x/emu", img, 1).is_none());
     }

@@ -12,6 +12,9 @@ a C64 Ultimate, a 1541 Ultimate II+ or BMC64 on a Raspberry Pi.
 The app speaks English and German (following the system language, switchable in the settings) and
 has a built-in manual (“?” button or F1).
 
+The C64 comes first, but Breadbin also manages games for the **C16/Plus4, VIC-20 and Amiga** (since 0.10.0): C16/Plus4 and
+VIC-20 launch in VICE or on BMC64, the Amiga in Amiberry, WinUAE, FS-UAE or vAmiga with your own Kickstart ROMs.
+
 ## Works with
 
 Breadbin has been tested with these projects:
@@ -84,7 +87,7 @@ Breadbin has been tested with these projects:
   swaps, saved games, screenshots, network search
 
 **Emulator**
-- Launch games without an Ultimate in an emulator on your computer, e.g. VICE (`x64sc`) – all formats
+- Launch games without an Ultimate in an emulator on your computer, e.g. VICE (`x64sc`), Denise or C64EMUL8R – all formats
   including TAP, also from ZIP archives; saved games stay in the copy, disk sets get a flip list. Other
   emulators can be added with their own command line.
 

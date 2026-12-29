@@ -111,13 +111,14 @@ body.resizing { cursor: col-resize; user-select: none; }
 main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 #toolbar { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px 10px; border-bottom: 1px solid var(--line); }
 .toolbar-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.toolbar-row.filters select { font-size: 13px; }
+/* Auswahlfelder der Filterzeile: alle gleich schlicht, nur das System sticht heraus. */
+.toolbar-row.filters select { font-size: 13px; max-width: 200px; }
+.toolbar-row.filters #platform-filter { font: inherit; padding: 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text); }
 .web-links { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 14px; }
 #search {
   flex: 1; font: inherit; padding: 7px 10px;
   border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text);
 }
-#format { font: inherit; padding: 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text); }
 #count { color: var(--muted); font-size: 13px; white-space: nowrap; }
 
 #content { flex: 1; display: flex; min-height: 0; }
@@ -155,6 +156,13 @@ pre.stil { white-space: pre-wrap; font-size: 12px; margin: 0 0 8px; }
 .sid-doc > div { flex: 1; min-width: 0; }
 .sid-doc-path { word-break: break-all; }
 .kind-badge { margin-left: 4px; font-weight: 500; }
+.platform-badge { margin-left: 4px; font-weight: 500; white-space: nowrap; }
+.menu-select { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 8px; font-size: 13px; }
+.menu-select select, .platform-row select { padding: 3px 4px; }
+#platform-filter[hidden] { display: none; }
+#community-systems label { display: flex; flex-direction: row; align-items: center; margin: 0; }
+.platform-row { display: flex; flex-wrap: wrap; gap: 4px; }
+.platform-row select { max-width: 100%; }
 .req-badge { margin-left: 4px; font-weight: 500; white-space: nowrap; }
 fieldset.own-req { display: flex; flex-wrap: wrap; gap: 4px 14px; border: 1px solid var(--line, #ccc); border-radius: 6px; padding: 4px 10px 6px; margin: 6px 0; }
 fieldset.own-req legend { font-size: 0.9em; padding: 0 4px; }
@@ -262,7 +270,7 @@ ul.list { list-style: none; margin: 0; padding: 0; }
 .status.on::before { background: #3fae5a; }
 .status.off::before { background: var(--danger); }
 
-#source-filter { font: inherit; padding: 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text); max-width: 200px; }
+.menu-select select, .platform-row select { font: inherit; padding: 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text); max-width: 200px; }
 label.check { font-size: 13px; color: var(--muted); white-space: nowrap; display: flex; align-items: center; gap: 4px; }
 #list th[data-sort] { cursor: pointer; user-select: none; }
 #list th[data-sort]:hover { color: var(--text); }
@@ -291,7 +299,6 @@ label.check { font-size: 13px; color: var(--muted); white-space: nowrap; display
 #info-text { max-height: 50vh; overflow: auto; font-size: 12px; white-space: pre-wrap; word-break: break-all;
   background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
 #status .spacer { flex: 1; }
-#view { font: inherit; padding: 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text); }
 .star-col { width: 22px; }
 td.star, .star-btn { cursor: pointer; color: var(--muted); text-align: center; padding-right: 0 !important; }
 td.star.on, .star-btn.on { color: #e3a21a; }
@@ -435,6 +442,8 @@ details.more-share summary { cursor: pointer; font-size: 12px; color: var(--mute
 details.more-share summary:hover { color: var(--accent); }
 details.more-share .meta { font-size: 12px; color: var(--muted); margin: 6px 0; }
 .section-head { flex-wrap: nowrap; }
+/* Lange Überschriften (englisch „Community data“) kürzen, statt Zahl und Link zu überdecken */
+section[data-key="share"] .section-head button.fold h2 { letter-spacing: .02em; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .variants-list li { display: flex; gap: 4px; align-items: stretch; }
 .variants-list li > button[data-variant] { flex: 1; min-width: 0; }
 .variants-list button.insert { flex: none; width: auto; align-items: center; color: var(--accent); }
@@ -515,7 +524,9 @@ dialog#about-dialog { width: min(560px, 94vw); font-size: 13.5px; line-height: 1
 .cleanup-block p { margin: 0; }
 
 /* Einsenden: Haken linksbündig */
-#submit-dialog label.check { justify-content: flex-start; white-space: normal; }
+#submit-dialog label.check, #restore-dialog label.check { justify-content: flex-start; white-space: normal; }
+#restore-dialog label.check input { width: auto; flex: none; margin: 0; }
+#restore-dialog label.check { gap: 8px; color: inherit; }
 #submit-gaps { border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; margin: 6px 0; }
 #submit-gaps p { margin: 4px 0; }
 #submit-gaps .gap-list { max-height: 220px; overflow-y: auto; margin: 4px 0; padding-left: 18px; }

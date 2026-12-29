@@ -89,6 +89,57 @@ async function showError(e) {
   }
 }
 
+// ---------------------------------------------------------------- Systeme (C64, C16/Plus4 …)
+
+// Alle Rechner, die diese Fassung kennt, und die in der Bibliothek vorkommenden. Filter und Kennzeichen erscheinen
+// erst, wenn die Bibliothek mehr als ein System enthält.
+let platformList = [];
+let platformsInUse = [];
+const platformOf = (id) => platformList.find((p) => p.id === (id || "c64")) ?? { id, name: id, models: [], screenscraper: 66 };
+const isC64 = (r) => (r?.platform || "c64") === "c64";
+const mixedPlatforms = () => platformsInUse.length > 1;
+const platformBadge = (r) => mixedPlatforms() && !isC64(r) ? ` <span class="badge platform-badge">${esc(platformOf(r.platform).name)}</span>` : "";
+const platformOptions = (sel) => platformList.map((p) => `<option value="${p.id}" ${p.id === sel ? "selected" : ""}>${esc(p.name)}</option>`).join("");
+
+async function loadPlatforms() {
+  platformList = await invoke("platforms");
+  for (const sel of ["#add-platform", "#folder-platform"]) $(sel).innerHTML = platformOptions("c64");
+}
+
+// Filter „System“ nach dem Bestand; fällt er weg, gilt wieder alles.
+function syncPlatforms(inUse) {
+  platformsInUse = inUse ?? [];
+  const sel = $("#platform-filter");
+  const current = sel.value;
+  sel.innerHTML = `<option value="">${t("Alle Systeme")}</option>`
+    + platformList.filter((p) => platformsInUse.includes(p.id)).map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
+  sel.value = mixedPlatforms() && platformsInUse.includes(current) ? current : "";
+  sel.hidden = !mixedPlatforms();
+}
+$("#platform-filter").addEventListener("change", () => runSearch().catch(showError));
+
+// Zeile „System“ in den Details: Rechner und Modell, mit Angabe von Hand. Nur, wenn es nicht bloß C64-Spiele gibt.
+function platformHtml(d) {
+  const r = d.row;
+  if (!mixedPlatforms() && isC64(r)) return "";
+  const p = platformOf(r.platform);
+  const auto = d.platform_choice ? t("Automatisch") : t("Automatisch ({was})", { was: p.name });
+  const model = (id) => p.models.find(([m]) => m === id)?.[1];
+  // VC20: `model_auto` ist die für dieses Spiel vorgeschlagene Speicherstufe; ohne Vorschlag entscheidet erst der Start.
+  const std = model(d.model_choice ? "" : r.model) ?? model(d.model_auto) ?? (r.platform === "vc20" ? null : p.models[0]?.[1]);
+  const autoModel = std ? t("Automatisch ({was})", { was: std }) : t("Automatisch");
+  return `<dt>${t("System")}</dt><dd class="platform-row">
+    <select data-platform title="${t("Für welchen Rechner dieses Spiel ist – gilt für alle Fassungen der Zeile")}"><option value="">${esc(auto)}</option>${platformOptions(d.platform_choice)}</select>
+    ${p.models.length ? `<select data-model title="${t("Modell, das VICE für dieses Spiel nimmt")}"><option value="">${esc(autoModel)}</option>${
+      p.models.map(([id, name]) => `<option value="${id}" ${id === d.model_choice ? "selected" : ""}>${esc(name)}</option>`).join("")}</select>` : ""}</dd>`;
+}
+
+async function setPlatform(sha1s, change) {
+  await invoke("set_platform_choice", { sha1s, platform: null, model: null, ...change });
+  await loadStats();
+  await runSearch();
+}
+
 // ---------------------------------------------------------------- Quellen
 
 // Zuletzt geladene Quellen (für die Menüs der Quellen; `sources` allein wäre das Element #sources).
@@ -110,7 +161,7 @@ async function loadSources() {
       return `
       <li data-id="${s.id}" class="row ${live ? "scanning" : ""}">
         <div class="row-main" title="${esc(s.location)}">
-          <div class="label">${esc(s.label)}${s.kind === "ultimate" ? `<span class="kind">${t("Gerät")}</span>` : ""}${s.quick ? `<span class="kind quiet" title="${t("Schnellscan an")}">${t("Schnell")}</span>` : ""}${s.games ? "" : `<span class="kind quiet" title="${t("Liest nur SID-Musik ein, keine Spiele")}">${t("SID")}</span>`}</div>
+          <div class="label">${esc(s.label)}${s.kind === "ultimate" ? `<span class="kind">${t("Gerät")}</span>` : ""}${s.quick ? `<span class="kind quiet" title="${t("Schnellscan an")}">${t("Schnell")}</span>` : ""}${s.games ? "" : `<span class="kind quiet" title="${t("Liest nur SID-Musik ein, keine Spiele")}">${t("SID")}</span>`}${(s.platform || "c64") === "c64" ? "" : `<span class="kind quiet" title="${t("System der Spiele in dieser Quelle")}">${esc(platformOf(s.platform).name)}</span>`}</div>
           <div class="meta" data-live>${live ? esc(scanLive.text)
             : s.games
               ? t("{n} Dateien · Scan: {date}", { n: nf(s.files), date: fmtDate(s.last_scan) })
@@ -122,6 +173,7 @@ async function loadSources() {
           <summary title="${t("Weitere Aktionen")}" aria-label="${t("Weitere Aktionen")}">⋯</summary>
           <div class="menu">
             <div class="meta menu-info">${esc(s.location)}</div>
+            ${s.games ? `<label class="menu-select" title="${t("Für welchen Rechner die Spiele im Ordner sind; bei Bedarf je Spiel änderbar")}">${t("System")} <select data-source-platform ${locked}>${platformOptions(s.platform || "c64")}</select></label>` : ""}
             ${s.kind === "ultimate" ? `<button data-act="quick" data-quick="${s.quick ? 1 : 0}"
               ${locked || `title="${quickTitle}"`}>${s.quick ? t("Schnellscan ausschalten") : t("Schnellscan einschalten")}</button>` : ""}
             <button data-act="sids" data-on="${s.sids ? 1 : 0}" ${locked || `title="${s.sids
@@ -151,6 +203,7 @@ async function loadSources() {
 
 async function loadStats() {
   const s = await invoke("stats");
+  syncPlatforms(s.platforms);
   $("#stats-count").textContent = nf(s.files);
   $("#stats-count").title = t("{n} Dateien in allen Quellen", { n: nf(s.files) });
   invoke("share_count").then((n) => {
@@ -182,10 +235,12 @@ $("#add-menu").addEventListener("click", async (ev) => {
   const games = kind !== "sids";
   const sids = kind !== "games";
   try {
-    const title = kind === "sids" ? t("Ordner mit SID-Musik wählen") : t("Ordner mit C64-Spielen wählen");
+    const title = kind === "sids" ? t("Ordner mit SID-Musik wählen") : t("Ordner mit Spielen wählen");
     const path = await invoke("plugin:dialog|open", { options: { directory: true, multiple: false, title } });
     if (!path) return;
     const id = await invoke("add_folder", { path });
+    if (games) await invoke("set_source_platform", { id, platform: $("#add-platform").value });
+    $("#add-platform").value = "c64";
     await setSourceKinds(id, games, sids);
     await loadSources();
     await startScan([id]);
@@ -199,6 +254,19 @@ async function setSourceKinds(id, games, sids) {
   if (!games) await invoke("set_source_games", { id, on: false });
   if (sids) await invoke("set_source_sids", { id, on: true });
 }
+
+$("#sources").addEventListener("change", async (ev) => {
+  const sel = ev.target.closest("select[data-source-platform]");
+  if (!sel) return;
+  const id = Number(sel.closest("li").dataset.id);
+  try {
+    await invoke("set_source_platform", { id, platform: sel.value });
+  } catch (e) {
+    showError(e);
+  }
+  await loadSources();
+  await runSearch().catch(showError);
+});
 
 $("#sources").addEventListener("click", async (ev) => {
   const btn = ev.target.closest("button[data-act]");
@@ -390,6 +458,7 @@ function searchOptions() {
     only_favorites: $("#view").value === "fav",
     recent: $("#view").value === "recent",
     most_launched: $("#view").value === "most",
+    platform: $("#platform-filter").value,
     kind: $("#kind-filter").value,
     requires: $("#req-filter").value,
     shareable: $("#view").value === "shareable",
@@ -465,6 +534,7 @@ async function reportImport(r, title) {
   if (r.filled) lines.push(t("{n} eigene Einträge: leere Felder aus den Gemeinschaftsdaten ergänzt.", { n: nf(r.filled) }));
   if (r.kept) lines.push(t("{n} übergangen: Dafür gibt es schon eigene Angaben (oder von ScreenScraper, wenn es die bevorzugte Quelle ist).", { n: nf(r.kept) }));
   if (r.errors.length) lines.push(t("{n} fehlerhaft:", { n: nf(r.errors.length) }), ...r.errors.slice(0, 10));
+  if (r.notes?.length) lines.push("", ...r.notes);
   setStatus(lines[0]);
   await invoke("plugin:dialog|message", { message: lines.join("\n"), title, kind: r.errors.length ? "warning" : "info" });
   await loadStats();
@@ -755,7 +825,7 @@ function rowHtml(r, multi) {
   return `
     <tr data-sha1="${r.sha1}" class="${(multi ? marked.has(r.sha1) : r.variants.includes(selectedSha1)) ? "selected" : ""}">
       <td class="star ${r.favorite ? "on" : ""}" data-star title="${t("Favorit")}">${r.favorite ? "★" : "☆"}</td>
-      <td title="${esc(r.title)}">${esc(r.title)}${r.kind ? ` <span class="badge kind-badge">${esc(kindName(r.kind))}</span>` : ""}${reqBadge(r.requires)}${r.meta_status === "ok" ? `<span class="dot" title="${t("Beschreibung vorhanden")}"></span>` : ""}${r.done ? `<span class="done-mark" title="${t("Durchgespielt")}">✓</span>` : ""}${r.rating ? `<span class="rating-mark" title="${t("Eigene Bewertung: {n} von 5", { n: r.rating })}">${"★".repeat(r.rating)}</span>` : ""}${r.disks ? `<span class="disks" title="${t("Diskettenreihe: {n} Disks bzw. Seiten", { n: r.disks })}">💾${r.disks}</span>` : ""}</td>
+      <td title="${esc(r.title)}">${esc(r.title)}${platformBadge(r)}${r.kind ? ` <span class="badge kind-badge">${esc(kindName(r.kind))}</span>` : ""}${reqBadge(r.requires)}${r.meta_status === "ok" ? `<span class="dot" title="${t("Beschreibung vorhanden")}"></span>` : ""}${r.done ? `<span class="done-mark" title="${t("Durchgespielt")}">✓</span>` : ""}${r.rating ? `<span class="rating-mark" title="${t("Eigene Bewertung: {n} von 5", { n: r.rating })}">${"★".repeat(r.rating)}</span>` : ""}${r.disks ? `<span class="disks" title="${t("Diskettenreihe: {n} Disks bzw. Seiten", { n: r.disks })}">💾${r.disks}</span>` : ""}</td>
       <td>${esc(r.year)}</td>
       <td title="${esc(r.publisher)}">${esc(r.publisher)}</td>
       <td title="${esc(tGenres(r.genres))}">${esc(tGenres(r.genres))}</td>
@@ -957,6 +1027,8 @@ function showMarked() {
       ${$("#view").value.startsWith("list:") ? `<button data-act="list-remove">${t("Aus dieser Liste entfernen")}</button>` : ""}
       ${devices.length ? `<button data-act="copy-device">${t("Auf Gerät kopieren …")}</button>` : ""}
     </div>
+    ${platformsInUse.some((p) => p !== "c64") ? `<div class="meta-actions marked-actions">
+      <select data-act="platform-all" title="${t("Für welchen Rechner die markierten Spiele sind")}"><option value="-" selected>${t("System ändern …")}</option><option value="">${t("Automatisch")}</option>${platformOptions(null)}</select></div>` : ""}
     ${typeof pluginMarkedHtml === "function" ? pluginMarkedHtml() : ""}
     <p class="meta">${t("Cmd- bzw. Strg-Klick markiert einzelne Zeilen, Shift-Klick einen Bereich.")}</p>
     <ul class="marked-list">${rows.map((r) => `<li>${esc(r.title)} <span class="meta">${esc(r.formats)}${r.variants.length > 1 ? ` ×${r.variants.length}` : ""}</span></li>`).join("")}</ul>`;
@@ -987,6 +1059,13 @@ function showMarked() {
       await runSearch();
       pane.hidden = true;
     } catch (e) { showError(e); }
+  });
+  pane.querySelector("[data-act=platform-all]")?.addEventListener("change", (ev) => {
+    if (ev.target.value === "-") return;
+    setPlatform(sha1s, { platform: ev.target.value, model: "" }).then(() => {
+      if (marked.size > 1) showMarked();
+      setStatus(t("System für {n} Spiele geändert.", { n: rows.length }));
+    }).catch(showError);
   });
   pane.querySelector("[data-act=copy-device]")?.addEventListener("click", () => openCopyDialog(rows).catch(showError));
   pane.querySelectorAll("button.pgame").forEach((b) =>
@@ -1038,14 +1117,17 @@ function webLinks(r, m, locations) {
   // bietet das Wiki dort selbst die Suche nach dem Titel an.
   const wiki = `https://www.c64-wiki.${LANG === "de" ? "de" : "com"}/wiki/${encodeURIComponent(name.replace(/ /g, "_"))}`;
   const gb = gb64Id(locations);
+  // CSDb, GameBase64, Lemon64 und C64-Wiki kennen nur C64-Spiele.
   const links = [
-    m?.status === "ok" && m.game_id ? ["ScreenScraper", `https://www.screenscraper.fr/gameinfos.php?gameid=${encodeURIComponent(m.game_id)}&plateforme=66`] : null,
-    ["CSDb", `https://csdb.dk/search/?seinsel=releases&search=${q}`],
+    m?.status === "ok" && m.game_id ? ["ScreenScraper", `https://www.screenscraper.fr/gameinfos.php?gameid=${encodeURIComponent(m.game_id)}&plateforme=${platformOf(r.platform).screenscraper}`] : null,
+    ...(!isC64(r) ? [] : [["CSDb", `https://csdb.dk/search/?seinsel=releases&search=${q}`],
     gb ? ["GameBase64", `https://gb64.com/game.php?id=${gb}&d=18`]
       : ["GameBase64", `https://gb64.com/search.php?f=0&t=2&s=${q}&d=24&h=0&a=0`],
     ["Lemon64", `https://www.lemon64.com/games/list.php?list_title=${q}`],
-    ["C64-Wiki", wiki],
+    ["C64-Wiki", wiki]]),
+    isC64(r) || r.platform !== "c16" ? null : ["Plus/4 World", `https://plus4world.powweb.com/search.php?s=${q}`],
   ].filter(Boolean);
+  if (!links.length) return "";
   return `<div class="web-links"><span class="meta">${t("Im Netz suchen:")}</span>
     ${links.map(([label, url]) => `<button class="pill" data-url="${esc(url)}" title="${esc(url)}">${esc(label)}</button>`).join("")}</div>`;
 }
@@ -1144,7 +1226,7 @@ async function showDetails(sha1) {
     <section class="mine" id="mine"></section>
     ${webLinks(r, m, d.locations)}
     ${typeof pluginDetailsHtml === "function" ? pluginDetailsHtml() : ""}
-    <dl>${info.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
+    <dl>${platformHtml(d)}${info.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
     ${r.ungrouped ? `<div class="meta-actions"><span class="meta">${t("Aus der Gruppe gelöst.")}</span>
       <button class="link" data-act="regroup">${t("Wieder zusammenfassen")}</button></div>` : ""}
     ${disksHtml(variants)}
@@ -1155,7 +1237,7 @@ async function showDetails(sha1) {
           <span class="badge">${esc(v.format)}</span>
           <span class="v-title">${esc(v.title)}${v.image_name && v.image_name !== v.title ? ` <span class="meta">${t("„{name}“", { name: esc(v.image_name) })}</span>` : ""}</span>
           <span class="meta">${fmtSize(v.size)} · ${v.locations === 1 ? t("1 Ort") : t("{n} Orte", { n: v.locations })}</span>
-        </button>${(devices.length || hasViceEmu()) && DISK_FORMATS.includes(v.format)
+        </button>${canInsertRow(v) && DISK_FORMATS.includes(v.format)
           ? `<button class="small insert" data-insert="${v.sha1}" title="${t("In Laufwerk A einlegen, ohne Neustart – für den Diskwechsel im laufenden Spiel")}">${t("Einlegen")}</button>` : ""}<button class="small ungroup" data-ungroup="${v.sha1}" title="${t("Diese Fassung ist ein anderes Spiel: aus der Gruppe lösen und allein anzeigen")}">${t("Lösen")}</button></li>`).join("")}</ul>` : ""}
     ${c64Directory(d)}
     <h4>${d.locations.length === 1 ? t("Gespeichert an 1 Ort") : t("Gespeichert an {n} Orten", { n: d.locations.length })}</h4>
@@ -1176,6 +1258,11 @@ async function showDetails(sha1) {
         ? `<p class="credit">${t("Bilder teilweise: ScreenScraper.fr – sie werden nicht geteilt.")}</p>` : ""}`;
 
   wireLaunch(pane, r);
+  const line = [sha1, ...group.filter((x) => x !== sha1)];
+  pane.querySelector("[data-platform]")?.addEventListener("change", (ev) =>
+    setPlatform(line, { platform: ev.target.value, model: "" }).then(() => showDetails(sha1)).catch(showError));
+  pane.querySelector("[data-model]")?.addEventListener("change", (ev) =>
+    setPlatform(line, { model: ev.target.value }).then(() => showDetails(sha1)).catch(showError));
   if (typeof wirePluginDetails === "function") wirePluginDetails(pane, [sha1, ...group.filter((x) => x !== sha1)]);
   renderMine(pane.querySelector("#mine"), [sha1, ...group.filter((x) => x !== sha1)]).catch(showError);
   pane.querySelectorAll(".web-links button[data-url]").forEach((btn) =>
@@ -1400,7 +1487,7 @@ async function runGameSearch() {
   const localHtml = local.length ? `<li class="pick-head">${t("In deiner Bibliothek")}</li>` + local.map((h, i) => `
     <li><button type="button" data-local="${i}">
       <strong>${esc(h.title)}</strong>
-      <span class="meta">${[h.year, h.publisher, tGenres(h.genres), providerLabel(h.provider),
+      <span class="meta">${[mixedPlatforms() ? platformOf(h.platform).name : "", h.year, h.publisher, tGenres(h.genres), providerLabel(h.provider),
         h.versions > 1 ? t("{n} Fassungen", { n: h.versions }) : ""].filter(Boolean).map(esc).join(" · ")}</span>
       ${h.synopsis ? `<span class="hit-text">${esc(h.synopsis)}</span>` : ""}
     </button></li>`).join("") : "";
@@ -1413,7 +1500,7 @@ async function runGameSearch() {
   wire();
   let hits;
   try {
-    hits = await invoke("search_games", { query });
+    hits = await invoke("search_games", { query, platform: lastDetailsRow?.platform ?? null });
   } catch (e) {
     list.innerHTML = localHtml + `<li class="pick-head">ScreenScraper</li><li class="meta">${esc(String(e))}</li>`;
     wire();
@@ -1567,7 +1654,7 @@ async function openPropose(d) {
     playerRow.querySelector("[data-hint]").textContent = String(e);
   });
   try {
-    const [now] = await Promise.all([invoke("game_now", { gameId: m.game_id }), choices]);
+    const [now] = await Promise.all([invoke("game_now", { gameId: m.game_id, platform: lastDetailsRow?.platform ?? null }), choices]);
     const theirs = { name: now.title, editeur: now.publisher, developpeur: now.developer, datessortie: now.year, description: now.synopsis, players: now.players, genres: (now.genres ?? []).join(", ") };
     document.querySelectorAll("#propose-fields .prop-row[data-typ]").forEach((row) => {
       const v = theirs[row.dataset.typ];
@@ -1757,7 +1844,7 @@ function renderOwnImages(mediaList) {
   const prev = Number($("#own-shot-device")?.value);
   const sel = [prev, storedDeviceId()].find((id) => shooters.some((x) => x.id === id)) ?? shooters[0]?.id;
   const shotBtn = (kind) => shooters.length && kind !== "box-2D"
-    ? `<button type="button" class="small" data-img="shot" title="${t("Was gerade auf dem Gerät zu sehen ist, als dieses Bild speichern (320 × 200) – nur mit Netzwerkkabel am Gerät")}">${t("Bildschirmfoto")}</button>` : "";
+    ? `<button type="button" class="small" data-img="shot" title="${t("Was gerade auf dem Gerät zu sehen ist, als dieses Bild speichern (320 × 200) – nur über Ethernet")}">${t("Bildschirmfoto")}</button>` : "";
   const visible = OWN_KINDS.filter(([kind]) => !/^ss\d$/.test(kind) || media[SCENES[SCENES.indexOf(kind) - 1]] || media[kind]);
   $("#own-images").innerHTML = visible.map(([kind, label]) => `
     <div class="own-image" data-kind="${kind}">
@@ -1941,12 +2028,16 @@ function openSettings() {
   $("#submit-src").value = !s.submit_url ? "off" : s.submit_url === s.default_submit_url ? "std" : "own";
   $("#submit-url").value = $("#submit-src").value === "own" ? s.submit_url : "";
   showServerRows();
+  $("#community-systems").querySelectorAll("label").forEach((el) => el.remove());
+  $("#community-systems").insertAdjacentHTML("beforeend", platformList.map((p) =>
+    `<label class="check"><input type="checkbox" value="${p.id}" ${(s.community_systems ?? ["c64"]).includes(p.id) ? "checked" : ""}> ${esc(p.name)}</label>`).join(""));
   $("#community-auto").checked = s.community_auto;
   $("#update-check").checked = s.update_check;
   $("#auto-title").checked = s.auto_title;
   $("#auto-title-delay").value = String(s.auto_title_delay ?? 25);
   $("#emu-list").innerHTML = "";
   (s.emulators ?? []).forEach((e) => addEmuRow(e.path, e.args));
+  $("#kickstart-dir").value = s.kickstart_dir ?? "";
   $("#ss-dev").hidden = s.dev_builtin;
   $("#ss-devid").value = s.dev_id;
   $("#ss-devpassword").value = "";
@@ -1980,6 +2071,7 @@ async function saveSettings() {
       submit_url: { off: "", own: $("#submit-url").value.trim() || scraperSettings.default_submit_url }[$("#submit-src").value]
         ?? scraperSettings.default_submit_url,
       community_auto: $("#community-auto").checked,
+      community_systems: [...$("#community-systems").querySelectorAll("input:checked")].map((el) => el.value),
       update_check: $("#update-check").checked,
       auto_title: $("#auto-title").checked,
       auto_title_delay: Number($("#auto-title-delay").value) || 25,
@@ -1987,6 +2079,7 @@ async function saveSettings() {
         path: row.querySelector(".emu-path").value.trim(),
         args: row.querySelector(".emu-args").value.trim(),
       })).filter((e) => e.path),
+      kickstart_dir: $("#kickstart-dir").value,
     },
   });
   await loadScraperSettings();
@@ -2008,7 +2101,8 @@ $("#btn-settings").addEventListener("click", openSettings);
 const MAX_EMULATORS = 8;
 const emuRows = () => [...$("#emu-list").querySelectorAll(".emu-row")];
 // Gleiche Regel wie emulator::default_args in Rust: Denise bekommt nur die Datei.
-const emuDefaultArgs = (path) => /(^|[\\/])denise(\.app|\.exe)?[\\/]?$/i.test(path.trim())
+const isAmigaEmu = (path) => /(amiberry|winuae|fs-uae|vamiga)[^\\/]*[\\/]?$/i.test(path.trim());
+const emuDefaultArgs = (path) => isAmigaEmu(path) ? t("Setzt Breadbin je Spiel selbst; hier nur zusätzliche Optionen") : /(^|[\\/])denise(\.app|\.exe)?[\\/]?$/i.test(path.trim())
   ? "{file}" : (scraperSettings?.default_emulator_args ?? "-autostart {file}");
 
 function addEmuRow(path = "", args = "") {
@@ -2019,7 +2113,7 @@ function addEmuRow(path = "", args = "") {
   const row = document.createElement("div");
   row.className = "emu-row";
   row.innerHTML = `<div class="emu-line">
-      <input class="emu-path" autocomplete="off" spellcheck="false" placeholder="${esc(t("z. B. …/x64sc oder …/Denise"))}" aria-label="${esc(t("Programm"))}">
+      <input class="emu-path" autocomplete="off" spellcheck="false" placeholder="${esc(t("z. B. …/x64sc, …/Denise oder …/C64EMUL8R"))}" aria-label="${esc(t("Programm"))}">
       <button type="button" class="emu-pick">${t("Auswählen …")}</button>
       <button type="button" class="emu-del" title="${esc(t("Diesen Emulator entfernen"))}">✕</button>
     </div>
@@ -2031,7 +2125,7 @@ function addEmuRow(path = "", args = "") {
   syncPlaceholder();
   pathIn.addEventListener("input", syncPlaceholder);
   row.querySelector(".emu-pick").addEventListener("click", async () => {
-    const p = await invoke("plugin:dialog|open", { options: { directory: false, multiple: false, title: t("Emulator auswählen (z. B. x64sc oder Denise)") } });
+    const p = await invoke("plugin:dialog|open", { options: { directory: false, multiple: false, title: t("Emulator auswählen (z. B. x64sc, Denise oder C64EMUL8R)") } });
     if (p) { pathIn.value = p; syncPlaceholder(); }
   });
   row.querySelector(".emu-del").addEventListener("click", () => row.remove());
@@ -2040,11 +2134,15 @@ function addEmuRow(path = "", args = "") {
 }
 
 $("#btn-emu-add").addEventListener("click", () => addEmuRow()?.querySelector(".emu-path").focus());
+$("#btn-kickstart").addEventListener("click", async () => {
+  const dir = await invoke("plugin:dialog|open", { options: { directory: true, multiple: false, title: t("Ordner mit Kickstart-ROMs wählen") } });
+  if (dir) $("#kickstart-dir").value = dir;
+});
 // Übliche Orte absuchen; Neues kommt als weitere Zeile dazu.
 $("#btn-emu-find").addEventListener("click", async () => {
   const found = await invoke("find_emulators").catch(() => []);
   if (!found.length) {
-    showError(t("Kein Emulator gefunden – bitte VICE (x64sc, vice-emu.sourceforge.io) oder Denise (deniseemu.sourceforge.io) selbst auswählen."));
+    showError(t("Kein Emulator gefunden – bitte VICE (x64sc, vice-emu.sourceforge.io), Denise (deniseemu.sourceforge.io) oder C64EMUL8R (polytricity.itch.io/c64emul8r) selbst auswählen."));
     return;
   }
   const have = new Set(emuRows().map((r) => r.querySelector(".emu-path").value.trim()));
@@ -2134,17 +2232,44 @@ $("#about-backup").addEventListener("click", async () => {
   } catch (e) { showError(e); }
 });
 
+// Fragt vor dem Zurückspielen nach. Ergebnis: null = abgebrochen, sonst ob die Geräte dieses Rechners bleiben.
+function askRestore() {
+  const dlg = $("#restore-dialog");
+  // Ohne eigene Geräte gibt es nichts zu behalten, dann kommen sie aus der Sicherung.
+  $("#restore-devices").hidden = !devices.length;
+  $("#restore-keep").checked = devices.length > 0;
+  $("#restore-names").textContent = devices.map((d) => d.name).join(", ");
+  dlg.returnValue = "";
+  dlg.showModal();
+  return new Promise((resolve) => {
+    dlg.onclose = () => resolve(dlg.returnValue === "ok" ? devices.length > 0 && $("#restore-keep").checked : null);
+  });
+}
+
+// Gemerkte Ziele (Starten, SID) sind Gerätenummern. Die können sich beim Zurückspielen ändern, also auf dasselbe
+// Gerät umschreiben oder vergessen, wenn es nicht mehr da ist.
+function remapTargets(before, after) {
+  for (const key of ["launchDevice", "sidTarget"]) {
+    try {
+      const old = before.find((d) => String(d.id) === localStorage.getItem(key));
+      if (!old) continue;
+      const now = after.find((d) => d.host === old.host && d.kind === old.kind);
+      if (now) localStorage.setItem(key, String(now.id));
+      else localStorage.removeItem(key);
+    } catch { /* egal */ }
+  }
+}
+
 $("#about-restore").addEventListener("click", async () => {
   try {
     const path = await invoke("plugin:dialog|open", { options: { filters: [{ name: "ZIP", extensions: ["zip"] }] } });
     if (!path) return;
-    const answer = await invoke("plugin:dialog|message", {
-      message: t("Die jetzige Bibliothek wird durch die Sicherung ersetzt (Quellen, Geräte, eigene Angaben, Listen, Notizen, Einstellungen, SID-Musik). Die bisherige Datenbank bleibt im Datenordner als „spiele.vor-wiederherstellung.sqlite“ liegen. Passwörter liegen im Schlüsselbund und bleiben, wie sie sind."),
-      title: t("Sicherung zurückspielen"), kind: "warning", buttons: { OkCancelCustom: [t("Zurückspielen"), t("Abbrechen")] },
-    });
-    if (!confirmed(answer, t("Zurückspielen"))) return;
+    const keepDevices = await askRestore();
+    if (keepDevices === null) return;
     setStatus(t("Spiele die Sicherung zurück …"));
-    const n = await invoke("restore_library", { path });
+    const before = devices;
+    const n = await invoke("restore_library", { path, keepDevices });
+    remapTargets(before, await invoke("list_devices"));
     await invoke("plugin:dialog|message", { message: t("Sicherung zurückgespielt ({n} Bilder). Breadbin lädt die Ansicht neu.", { n: nf(n) }), title: t("Sicherung zurückspielen"), kind: "info" });
     location.reload();
   } catch (e) { showError(e); }
@@ -2601,6 +2726,7 @@ $("#folder-add").addEventListener("click", async () => {
     const sids = $("#folder-sids").checked;
     if (!games && !sids) return showError(t("Bitte „Spiele“, „SID-Musik“ oder beides wählen."));
     const id = await invoke("add_device_folder", { deviceId: folderDevice.id, path, quick: $("#folder-quick").checked });
+    if (games) await invoke("set_source_platform", { id, platform: $("#folder-platform").value });
     await setSourceKinds(id, games, sids);
     $("#folder-dialog").close();
     await loadSources();
@@ -2627,14 +2753,14 @@ function diskSets(variants) {
 function disksHtml(variants) {
   const sets = diskSets(variants);
   if (!sets.length) return "";
-  const canRun = devices.length > 0 || hasEmu();
+  const canRun = devicesFor(variants[0]).length > 0 || emusFor(variants[0]).length > 0;
   return `<h4>${t("Disketten")}</h4>${sets.map((set) => `
     <ol class="disk-set">${set.map((v, i) => `
       <li>
         <span class="disk-no">${esc(/^[A-Z]$/.test(v.disk) && !v.disk_set.startsWith("dir:") ? t("Seite {s}", { s: v.disk }) : t("Disk {s}", { s: v.disk }))}</span>
         <span class="v-title" title="${esc(v.title)}">${esc(v.title)} <span class="badge">${esc(v.format)}</span></span>
         ${canRun && i === 0 ? `<button class="small primary" data-start="${v.sha1}" title="${t("Ab dieser Disk starten – beendet, was gerade auf dem C64 läuft")}">${t("Starten")}</button>` : ""}
-        ${devices.length || hasViceEmu() ? `<button class="small" data-insert="${v.sha1}" title="${t("In Laufwerk A einlegen, ohne Neustart – für den Diskwechsel im laufenden Spiel")}">${t("Einlegen")}</button>` : ""}
+        ${canInsertRow(v) ? `<button class="small" data-insert="${v.sha1}" title="${t("In Laufwerk A einlegen, ohne Neustart – für den Diskwechsel im laufenden Spiel")}">${t("Einlegen")}</button>` : ""}
       </li>`).join("")}</ol>`).join("")}`;
 }
 
@@ -2662,9 +2788,18 @@ const hasEmu = () => emulators().length > 0;
 const isEmuTarget = (v) => typeof v === "string" && /^emu(:\d+)?$/.test(v);
 const emuIndex = (v) => Number(String(v).split(":")[1] ?? 0);
 const emuAt = (v) => emulators()[emuIndex(v)];
-// Nur VICE lässt sich fernsteuern (Einlegen, Bildschirmfoto über den Monitor).
+// Bildschirmfotos nur aus VICE (über den Monitor).
 const isViceTarget = (v) => isEmuTarget(v) && emuAt(v)?.family === "vice";
 const hasViceEmu = () => emulators().some((e) => e.family === "vice");
+// Einlegen geht außer in VICE auch in C64EMUL8R (ein zweiter Aufruf gibt die Diskette ans offene Fenster).
+const canInsertEmu = (e) => e?.family === "vice" || e?.family === "c64emul8r";
+const hasInsertEmu = () => emulators().some(canInsertEmu);
+// Andere Systeme als der C64 starten nur in einem Emulator, der sie kennt (VICE). `i` bleibt die Nummer in der Liste.
+const emusFor = (r) => emulators().map((e, i) => [e, i]).filter(([e]) => (e.platforms ?? ["c64"]).includes(r?.platform || "c64"));
+// C16/Plus4- und VC20-Spiele startet auch ein BMC64, er schaltet dafür um (Plus/4-Module nur in VICE).
+const devicesFor = (r) => (isC64(r) ? devices
+  : (r?.platform === "vc20" || (r?.platform === "c16" && r.format !== "CRT")) ? devices.filter((d) => d.kind === "bmc64") : []);
+const canInsertRow = (r) => devicesFor(r).length > 0 || emusFor(r).some(([e]) => canInsertEmu(e));
 const emuLabel = (e, i) => {
   const same = emulators().filter((x) => x.name === e.name).length > 1;
   return t("{name} (Emulator)", { name: same ? `${e.name} ${i + 1}` : e.name });
@@ -2688,7 +2823,7 @@ function syncLaunchTarget(pane) {
   pane.querySelectorAll(".dev-only").forEach((el) => { el.hidden = emu; });
   pane.querySelectorAll(".emu-only").forEach((el) => { el.hidden = !emu; });
   const vice = isViceTarget(value);
-  pane.querySelectorAll("[data-insert], #btn-insert").forEach((el) => { el.hidden = emu ? !vice : isTr(dev); });
+  pane.querySelectorAll("[data-insert], #btn-insert").forEach((el) => { el.hidden = emu ? !canInsertEmu(emuAt(value)) : isTr(dev); });
   pane.querySelectorAll("#btn-saves").forEach((el) => { el.hidden = emu || isTr(dev); });
   const shot = pane.querySelector("#btn-shot");
   if (shot) shot.hidden = emu ? !vice : !canShoot(dev);
@@ -2699,19 +2834,24 @@ function syncLaunchTarget(pane) {
 }
 
 function launchHtml(r) {
-  const emu = hasEmu();
-  if (!devices.length && !emu) return "";
+  const emus = emusFor(r);
+  const devs = devicesFor(r);
+  const emu = emus.length > 0;
+  if (!devs.length && !emu) {
+    return isC64(r) ? "" : `<div class="launch"><span class="meta hint">${r.platform === "amiga" ? t("Amiga-Spiele starten in Amiberry, WinUAE, FS-UAE oder vAmiga: in den Einstellungen als Emulator eintragen.") : t("Spiele für {system} starten mit VICE: in den Einstellungen als Emulator eintragen.", { system: esc(platformOf(r.platform).name) })}</span></div>`;
+  }
   const stored = storedTarget();
-  const sel = !devices.length && !isEmuTarget(stored) ? "emu:0" : stored;
+  const sel = isEmuTarget(stored) ? (emus.some(([, i]) => i === emuIndex(stored)) ? stored : devs[0]?.id ?? `emu:${emus[0][1]}`)
+    : devs.length ? stored : `emu:${emus[0][1]}`;
   const disk = DISK_FORMATS.includes(r.format);
   const tap = r.format === "TAP";
-  const shot = devices.some(canShoot) || hasViceEmu()
+  const shot = devs.some(canShoot) || emus.some(([e]) => e.family === "vice")
     ? `<button id="btn-shot" title="${t("Bild vom Bildschirm des Geräts oder von VICE als eigenes Titelbild oder eigene Spielszene speichern")}">${t("Bildschirmfoto")}</button>` : "";
   return `<div class="launch">
-    <select id="launch-device">${devices.map((d) =>
-      `<option value="${d.id}" ${d.id === sel ? "selected" : ""}>${esc(d.name)}</option>`).join("")}${emulators().map((e, i) =>
+    <select id="launch-device">${devs.map((d) =>
+      `<option value="${d.id}" ${d.id === sel ? "selected" : ""}>${esc(d.name)}</option>`).join("")}${emus.map(([e, i]) =>
       `<option value="emu:${i}" ${sel === `emu:${i}` ? "selected" : ""}>${esc(emuLabel(e, i))}</option>`).join("")}</select>
-    ${tap && !emu && !devices.some((d) => isBmc(d) || isBmx(d)) ? "" : `<button class="primary" id="btn-launch">${t("Starten")}</button>`}
+    ${tap && !emu && !devs.some((d) => isBmc(d) || isBmx(d)) ? "" : `<button class="primary" id="btn-launch">${t("Starten")}</button>`}
     ${disk ? `<button id="btn-insert" title="${t("In Laufwerk A einlegen, ohne Neustart – für den Diskwechsel im laufenden Spiel")}">${t("Einlegen")}</button>` : ""}
     ${disk ? `<button class="dev-only" id="btn-saves" title="${t("Hat das Spiel auf seine Diskette im Startordner gespeichert, diese Diskette mit Spielstand auf den Rechner holen")}">${t("Spielstände holen …")}</button>` : ""}
     ${shot}
@@ -2725,9 +2865,9 @@ function launchHtml(r) {
     <span class="meta hint tr-only">${tap || r.format === "G64" ? t("TeensyROM kann {format} nicht starten.", { format: r.format })
       : disk ? t("TeensyROM startet nur Disketten mit einer einzigen Programmdatei; mehrteilige Disk-Spiele gehen nicht.")
       : t("Starten setzt den C64 zurück und startet dieses Spiel über den TeensyROM.")}</span>
-    ${emu ? `<span class="meta hint emu-only">${disk && hasViceEmu()
-      ? t("Startet das Spiel in einem neuen Emulator-Fenster auf diesem Rechner. Bei VICE wechselt Einlegen die Diskette im zuletzt gestarteten Fenster.")
-      : t("Startet das Spiel in einem neuen Emulator-Fenster auf diesem Rechner.")}</span>` : ""}
+    ${emu ? `<span class="meta hint emu-only">${disk && hasInsertEmu()
+      ? t("Startet das Spiel im Emulator auf diesem Rechner. Bei VICE und C64EMUL8R wechselt Einlegen die Diskette im laufenden Spiel.")
+      : t("Startet das Spiel im Emulator auf diesem Rechner.")}</span>` : ""}
     ${emu ? `<label class="emu-only emu-game-args" title="${t("Zusätzliche Optionen nur für dieses Spiel (alle Fassungen) und diese Art Emulator (VICE, Denise …). Sie stehen vor den allgemeinen Optionen aus den Einstellungen.")}">${t("Optionen für dieses Spiel")}
       <input id="emu-game-args" autocomplete="off" spellcheck="false"></label>` : ""}
   </div>`;
@@ -2745,7 +2885,7 @@ async function captureScreen(pane, r, btn) {
   const title = t("Titelbild"), scene = t("Spielszene");
   const answer = await invoke("plugin:dialog|message", {
     message: t("Was gerade auf {name} zu sehen ist, als eigenes Bild speichern – als was?", { name: dev.name })
-      + (isBmx(dev) ? "" : "\n\n" + t("Der Ultimate schickt sein Bild dafür kurz als Videostrom – nur über Ethernet, das Gerät muss per Netzwerkkabel verbunden sein. Andere Empfänger (etwa eine Jukebox) verlieren den Strom dabei.")),
+      + (isBmx(dev) ? "" : "\n\n" + t("Der Ultimate schickt sein Bild dafür kurz als Videostrom – nur über Ethernet, WLAN reicht dafür nicht. Andere Empfänger (etwa eine Jukebox) verlieren den Strom dabei.")),
     title: t("Bildschirmfoto"), kind: "info",
     buttons: { YesNoCancelCustom: [title, scene, t("Abbrechen")] },
   });
@@ -2801,7 +2941,7 @@ function wireLaunch(pane, r) {
   const loadGameArgs = () => {
     if (!gameArgs || !isEmuTarget(target?.value)) return;
     const f = family();
-    gameArgs.placeholder = { vice: t("z. B. -ntsc -reu"), denise: t("z. B. -vic-6567R8 -reu 512") }[f] ?? "";
+    gameArgs.placeholder = { vice: t("z. B. -ntsc -reu"), denise: t("z. B. -vic-6567R8 -reu 512"), c64emul8r: t("z. B. -reu 512 -ultimateaudio") }[f] ?? "";
     gameArgs.value = "";
     invoke("emu_options", { sha1s, family: f }).then((v) => { if (family() === f) gameArgs.value = v; })
       .catch(() => { /* nur ein Zusatz */ });
@@ -2918,15 +3058,18 @@ async function okForTarget(sha1, title, target) {
 
 async function launchOn(pane, sha1, title, insertOnly, btn) {
   const target = pane.querySelector("#launch-device").value;
-  try { localStorage.setItem("launchDevice", target); } catch { /* egal */ }
-  markLaunchTarget();
+  // Bei anderen Systemen ist die Auswahl eingeschränkt – das gemerkte Ziel für C64-Spiele bleibt.
+  if (isC64(lastDetailsRow)) {
+    try { localStorage.setItem("launchDevice", target); } catch { /* egal */ }
+    markLaunchTarget();
+  }
   if (!insertOnly && !(await okForTarget(sha1, title, target))) return;
   if (isEmuTarget(target)) {
-    if (insertOnly && isViceTarget(target)) {
+    if (insertOnly && canInsertEmu(emuAt(target))) {
       btn.disabled = true;
-      setStatus(t("Lege „{title}“ in VICE ein …", { title }));
+      setStatus(t("Lege „{title}“ im Emulator ein …", { title }));
       try {
-        setStatus(await invoke("emu_insert", { sha1 }));
+        setStatus(await invoke("emu_insert", { sha1, index: emuIndex(target) }));
       } catch (e) {
         showError(e);
       } finally {
@@ -3053,6 +3196,7 @@ async function openCleanup() {
     $("#only-meta").checked = false;
     $("#view").value = act === "dupes" ? "" : act;
     $("#kind-filter").value = "";
+    $("#platform-filter").value = "";
     runSearch().catch(showError);
   }));
   $("#cleanup-dialog").showModal();
@@ -3090,6 +3234,7 @@ async function openStatistics() {
       [t("Starts"), nf(s.launches)],
       [t("Verschiedene gestartet"), nf(s.launched)],
     ])),
+    ...(s.by_platform?.length ? [block(t("Systeme"), bars(s.by_platform))] : []),
     block(t("Jahrzehnte"), bars(s.by_decade.concat(s.without_year ? [["", s.without_year]] : []),
       (k) => (k ? t("{d}er", { d: k }) : t("ohne Jahr")))),
     block(t("Häufigste Genres"), bars(s.top_genres, (k) => esc(tGenres(k)))),
@@ -3610,6 +3755,7 @@ $("#btn-sid-reload").addEventListener("click", async (ev) => {
   translateDom();
   try {
     await invoke("set_language", { lang: LANG });
+    await loadPlatforms();
     await loadSources();
     await loadDevices();
     await loadScraperSettings();

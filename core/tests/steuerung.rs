@@ -30,7 +30,7 @@ fn vice() {
         .args(["-sounddev", "dummy"])
         .spawn()
         .unwrap();
-    vicemon::register(port);
+    vicemon::register(port, "c64");
     let r = std::panic::catch_unwind(|| {
         let t = Target::Vice;
         let before = control::screen(&t, "", false).unwrap();

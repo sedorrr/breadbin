@@ -27,6 +27,24 @@ const LOCALE = LANG === "de" ? "de-DE" : "en-GB";
 
 const EN = {
   // ------------------------------------------------ index.html
+  "System": "System",
+  "System der Spiele": "System of the games",
+  "Für welchen Rechner die Spiele im Ordner sind; bei Bedarf je Spiel änderbar": "Which computer the games in this folder are for; can be changed per game if needed",
+  "System der Spiele in dieser Quelle": "System of the games in this source",
+  "Nur Spiele für dieses System": "Only games for this system",
+  "Alle Systeme": "All systems",
+  "Systeme": "Systems",
+  "Automatisch": "Automatic",
+  "Automatisch ({was})": "Automatic ({was})",
+  "Für welchen Rechner dieses Spiel ist – gilt für alle Fassungen der Zeile": "Which computer this game is for – applies to all versions in this row",
+  "Modell, das VICE für dieses Spiel nimmt": "Model VICE uses for this game",
+  "Für welchen Rechner die markierten Spiele sind": "Which computer the marked games are for",
+  "System ändern …": "Change system …",
+  "System für {n} Spiele geändert.": "Changed the system for {n} games.",
+  "Gemeinschaftsdaten laden für": "Load community data for",
+  "Jedes System hat eine eigene Datei; geladen wird nur, was hier angehakt ist.": "Each system has its own file; only the ones ticked here are loaded.",
+  "Amiga-Spiele starten in Amiberry, WinUAE, FS-UAE oder vAmiga: in den Einstellungen als Emulator eintragen.": "Amiga games launch in Amiberry, WinUAE, FS-UAE or vAmiga: add one as an emulator in Settings.",
+  "Spiele für {system} starten mit VICE: in den Einstellungen als Emulator eintragen.": "Games for {system} launch with VICE: add it as an emulator in Settings.",
   "Teilen": "Share",
   "Selbst geschriebene Angaben und eigene Bilder als Datei weitergeben oder die Datei eines anderen einlesen. Von ScreenScraper Übernommenes bleibt draußen.":
     "Pass on the details you wrote yourself and your own pictures as a file, or read someone else's file. Anything taken from ScreenScraper is left out.",
@@ -242,10 +260,11 @@ const EN = {
   "{party}, Platz {n}": "{party}, place {n}",
   "Code: …, Grafik: …, Musik: …": "Code: …, graphics: …, music: …",
   "Bild vom Bildschirm des Geräts oder von VICE als eigenes Titelbild oder eigene Spielszene speichern": "Save the picture on the device's screen or in VICE as your own title picture or in-game picture",
-  "Startet das Spiel in einem neuen Emulator-Fenster auf diesem Rechner. Bei VICE wechselt Einlegen die Diskette im zuletzt gestarteten Fenster.": "Starts the game in a new emulator window on this computer. With VICE, Insert swaps the disk in the most recently started window.",
+  "Startet das Spiel im Emulator auf diesem Rechner. Bei VICE und C64EMUL8R wechselt Einlegen die Diskette im laufenden Spiel.": "Starts the game in the emulator on this computer. With VICE and C64EMUL8R, Insert swaps the disk in the running game.",
+  "z. B. -reu 512 -ultimateaudio": "e.g. -reu 512 -ultimateaudio",
   "Was gerade im zuletzt gestarteten VICE zu sehen ist, als eigenes Bild speichern – als was?": "Save what the most recently started VICE shows as your own picture – as what?",
   "Nehme das Bild von VICE auf …": "Taking the picture from VICE …",
-  "Lege „{title}“ in VICE ein …": "Inserting “{title}” in VICE …",
+  "Lege „{title}“ im Emulator ein …": "Inserting “{title}” in the emulator …",
   "Im Emulator die nächste Diskette einlegen: über das Laufwerksmenü des Emulators.": "Insert the next disk in the emulator: via the emulator's drive menu.",
   "Titelbild aus VICE aufgenommen – in den Details lässt es sich ersetzen.": "Title picture taken from VICE – you can replace it in the details.",
   "Statistik …": "Statistics …",
@@ -353,7 +372,7 @@ const EN = {
   "Bestand": "Collection",
   "Dateien": "Files",
   "Verschiedene Inhalte": "Distinct contents",
-  "Ordner mit C64-Spielen wählen": "Choose a folder with C64 games",
+  "Ordner mit Spielen wählen": "Choose a folder with games",
   "„{label}“ aus der Datenbank entfernen? Die Dateien selbst bleiben unverändert.":
     "Remove “{label}” from the database? The files themselves are not touched.",
   "Quelle entfernen": "Remove source",
@@ -450,13 +469,13 @@ const EN = {
   "Als Spielszene": "Use as in-game",
   "Als Titelbild": "Use as title screen",
   "Liegt dort schon ein Bild, tauschen beide den Platz.": "If there is already a picture there, the two swap places.",
-  "Bild vom Bildschirm des Geräts als eigenes Titelbild oder eigene Spielszene speichern – nur mit Netzwerkkabel am Gerät": "Save what the device shows as your own title screen or in-game picture – only with a network cable on the device",
+  "Bild vom Bildschirm des Geräts als eigenes Titelbild oder eigene Spielszene speichern – nur über Ethernet": "Save what the device shows as your own title screen or in-game picture – Ethernet only",
   "{name} liefert kein Bild – Bildschirmfotos gehen mit Ultimate 64, C64 Ultimate, BMX und BMC64 ab 5.6.1.": "{name} provides no picture – screenshots work with Ultimate 64, C64 Ultimate, BMX and BMC64 5.6.1 or later.",
   "Was gerade auf {name} zu sehen ist, als eigenes Bild speichern – als was?": "Save what {name} is showing as your own picture – as what?",
-  "Der Ultimate schickt sein Bild dafür kurz als Videostrom – nur über Ethernet, das Gerät muss per Netzwerkkabel verbunden sein. Andere Empfänger (etwa eine Jukebox) verlieren den Strom dabei.": "The Ultimate briefly sends its picture as a video stream – over Ethernet only, so the device needs a network cable. Other receivers (such as a jukebox) lose the stream meanwhile.",
+  "Der Ultimate schickt sein Bild dafür kurz als Videostrom – nur über Ethernet, WLAN reicht dafür nicht. Andere Empfänger (etwa eine Jukebox) verlieren den Strom dabei.": "The Ultimate briefly sends its picture as a video stream – over Ethernet only, Wi-Fi is not enough. Other receivers (such as a jukebox) lose the stream meanwhile.",
   "Nehme das Bild von {name} auf …": "Capturing the picture from {name} …",
   "Bildschirmfoto gespeichert.": "Screenshot saved.",
-  "Was gerade auf dem Gerät zu sehen ist, als dieses Bild speichern (320 × 200) – nur mit Netzwerkkabel am Gerät": "Save what the device is showing as this picture (320 × 200) – only with a network cable on the device",
+  "Was gerade auf dem Gerät zu sehen ist, als dieses Bild speichern (320 × 200) – nur über Ethernet": "Save what the device is showing as this picture (320 × 200) – Ethernet only",
   "Bildschirmfoto von": "Screenshot from",
   "lade …": "loading …",
   "Genres filtern …": "Filter genres …",
@@ -679,7 +698,7 @@ const EN = {
     "Download and read the current community database (address in the settings)",
   "Gemeinschaftsdaten aktualisieren": "Update community data",
   "Gemeinschaftsdaten": "Community data",
-  "im Web": "on the web",
+  "Web": "Web",
   "Weitere: Austauschdatei, Beitrag vorbereiten": "More: exchange file, prepare contribution",
   "{n} Dateien in allen Quellen": "{n} files in all sources",
   "{n} selbst geschriebene Einträge, die sich teilen lassen": "{n} self-written entries that can be shared",
@@ -759,28 +778,33 @@ const EN = {
     "After launching, take a title picture if the game has none yet",
   "Wartezeit bis zur Aufnahme in Sekunden": "Delay before taking it, in seconds",
   "Emulatoren (freiwillig)": "Emulators (optional)",
-  "Spiele auch ohne Ultimate auf dem Rechner starten, etwa mit VICE (x64sc) oder Denise. Breadbin legt dafür eine Kopie im Datenordner ab; was ein Spiel auf seine Diskette speichert, bleibt dort erhalten. Jeder Emulator erscheint in den Details als eigener Eintrag in der Geräteauswahl.":
-    "Launch games on this computer, even without an Ultimate, e.g. with VICE (x64sc) or Denise. Breadbin puts a copy in its data folder; whatever a game saves to its disk is kept there. Each emulator appears as its own entry in the device selection in the details.",
+  "Spiele auch ohne Ultimate auf dem Rechner starten, etwa mit VICE (x64sc), Denise oder C64EMUL8R. Für C16 und Plus/4 nimmt Breadbin das Programm xplus4, das zu VICE gehört. Amiga-Spiele starten in Amiberry, WinUAE, FS-UAE oder vAmiga. Breadbin legt dafür eine Kopie im Datenordner ab; was ein Spiel auf seine Diskette speichert, bleibt dort erhalten. Jeder Emulator erscheint in den Details als eigener Eintrag in der Geräteauswahl.":
+    "Launch games on this computer, even without an Ultimate, e.g. with VICE (x64sc), Denise or C64EMUL8R. For the C16 and Plus/4 Breadbin uses xplus4, which is part of VICE. Amiga games run in Amiberry, WinUAE, FS-UAE or vAmiga. Breadbin puts a copy in its data folder; whatever a game saves to its disk is kept there. Each emulator appears as its own entry in the device selection in the details.",
   "Emulatoren suchen": "Find emulators",
   "Emulator hinzufügen": "Add emulator",
   "Diesen Emulator entfernen": "Remove this emulator",
-  "z. B. …/x64sc oder …/Denise": "e.g. …/x64sc or …/Denise",
+  "z. B. …/x64sc, …/Denise oder …/C64EMUL8R": "e.g. …/x64sc, …/Denise or …/C64EMUL8R",
+  "Kickstart-Ordner (nur Amiga)": "Kickstart folder (Amiga only)",
+  "Ordner mit Kickstart-ROMs wählen": "Choose the folder with Kickstart ROMs",
+  "Freiwillig: Liegen dort Kickstart-ROMs, wählt Breadbin das passende zum Modell des Spiels. Ohne Ordner nimmt der Emulator seine eigenen. Breadbin liefert keine ROMs mit. vAmiga nutzt den Ordner nicht.":
+    "Optional: if it holds Kickstart ROMs, Breadbin picks the one matching the game's model. Without a folder the emulator uses its own. Breadbin does not include any ROMs. vAmiga does not use the folder.",
+  "Setzt Breadbin je Spiel selbst; hier nur zusätzliche Optionen": "Set by Breadbin for each game; only extra options go here",
   "Höchstens {n} Emulatoren.": "At most {n} emulators.",
   "{n} Emulator(en) gefunden, {m} neu eingetragen – zum Übernehmen speichern.": "{n} emulator(s) found, {m} added – save to keep them.",
   "z. B. -vic-6567R8 -reu 512": "e.g. -vic-6567R8 -reu 512",
   "Programm": "Program",
   "Auswählen …": "Choose …",
   "Aufruf": "Command line",
-  "{file} steht für die Spieldatei. Die Vorgabe passt für VICE und Denise; bei Spielen mit mehreren Disketten bekommt VICE eine Wechselliste (nächste Diskette: „Fliplist“ im VICE-Menü, meist Alt+N).":
-    "{file} stands for the game file. The default suits VICE and Denise; for games with several disks VICE gets a flip list (next disk: “Fliplist” in the VICE menu, usually Alt+N).",
-  "Kein Emulator gefunden – bitte VICE (x64sc, vice-emu.sourceforge.io) oder Denise (deniseemu.sourceforge.io) selbst auswählen.":
-    "No emulator found – please choose VICE (x64sc, vice-emu.sourceforge.io) or Denise (deniseemu.sourceforge.io) yourself.",
-  "Emulator auswählen (z. B. x64sc oder Denise)": "Choose emulator (e.g. x64sc or Denise)",
+  "{file} steht für die Spieldatei. Die Vorgabe passt für VICE, Denise und C64EMUL8R; bei Spielen mit mehreren Disketten bekommt VICE eine Wechselliste (nächste Diskette: „Fliplist“ im VICE-Menü, meist Alt+N).":
+    "{file} stands for the game file. The default suits VICE, Denise and C64EMUL8R; for games with several disks VICE gets a flip list (next disk: “Fliplist” in the VICE menu, usually Alt+N).",
+  "Kein Emulator gefunden – bitte VICE (x64sc, vice-emu.sourceforge.io), Denise (deniseemu.sourceforge.io) oder C64EMUL8R (polytricity.itch.io/c64emul8r) selbst auswählen.":
+    "No emulator found – please choose VICE (x64sc, vice-emu.sourceforge.io), Denise (deniseemu.sourceforge.io) or C64EMUL8R (polytricity.itch.io/c64emul8r) yourself.",
+  "Emulator auswählen (z. B. x64sc, Denise oder C64EMUL8R)": "Choose emulator (e.g. x64sc, Denise or C64EMUL8R)",
   "{name} (Emulator)": "{name} (emulator)",
-  "Startet das Spiel in einem neuen Emulator-Fenster auf diesem Rechner.": "Starts the game in a new emulator window on this computer.",
+  "Startet das Spiel im Emulator auf diesem Rechner.": "Starts the game in the emulator on this computer.",
   "Starte „{title}“ im Emulator …": "Starting “{title}” in the emulator …",
-  "Nur Ultimate 64 und C64 Ultimate mit Netzwerkkabel. Das Bild wird als eigenes Titelbild gespeichert und lässt sich in den Details ersetzen.":
-    "Ultimate 64 and C64 Ultimate with a network cable only. The picture is saved as your own title picture and can be replaced in the details.",
+  "Nur Ultimate 64 und C64 Ultimate über Ethernet. Das Bild wird als eigenes Titelbild gespeichert und lässt sich in den Details ersetzen.":
+    "Ultimate 64 and C64 Ultimate over Ethernet only. The picture is saved as your own title picture and can be replaced in the details.",
   "Titelbild von {name} aufgenommen – in den Details lässt es sich ersetzen.":
     "Title picture taken from {name} – you can replace it in the details.",
   "Kein automatisches Titelbild: {e}": "No automatic title picture: {e}",
@@ -857,6 +881,8 @@ const EN = {
   "Sichere die Bibliothek …": "Backing up the library …",
   "Sicherung zurückgespielt ({n} Bilder). Breadbin lädt die Ansicht neu.": "Backup restored ({n} pictures). Breadbin reloads the view.",
   "Sicherung zurückspielen": "Restore backup",
+  "Geräte dieses Rechners behalten": "Keep this computer's devices",
+  "Ohne Haken kommt die Geräteliste aus der Sicherung.": "If unticked, the device list comes from the backup.",
   "Spiele die Sicherung zurück …": "Restoring the backup …",
   "Spielstände zurückholen": "Fetch saved games",
   "Spielstände zurückholen …": "Fetch saved games …",
@@ -886,15 +912,21 @@ function t(de, vars = {}) {
 
 /** Technische Angabe eines Inhalts (beim Scan auf Deutsch gespeichert, die Filter suchen danach)
  * in der Oberflächensprache. */
+const AMIGA_DETAIL_EN = {
+  "eigenes Format": "custom format", "eigenes Format oder unlesbar": "custom format or unreadable", "leer": "empty",
+  "startfähig": "bootable", "erweitertes ADF": "extended ADF", "Verzeichnis beschädigt": "directory damaged",
+};
 function tDetail(s) {
   if (!s || LANG === "de") return s ?? "";
   return s
     .replace(/: Datei beschädigt oder unbekannter Aufbau$/, ": file damaged or unknown layout")
     .replace(/^Ladeadresse /, "Load address ")
     .replace(/^Normales Modul,/, "Normal cartridge,")
+    .replace(/^Modul \$/, "Cartridge $")
     .replace(/^Modultyp (\d+),/, "Cartridge type $1,")
     .replace(/^GCR-Abbild, (\d+) Halbspuren$/, "GCR image, $1 half tracks")
-    .replace(/^Band-Abbild Version /, "Tape image version ");
+    .replace(/^Band-Abbild Version /, "Tape image version ")
+    .split(", ").map((p) => AMIGA_DETAIL_EN[p] ?? p).join(", ");
 }
 
 /** Genres der festen Liste (wie ScreenScraper sie deutsch liefert) für die englische Anzeige; Unbekanntes bleibt. */

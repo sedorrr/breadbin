@@ -29,6 +29,8 @@
 //! c64scan <db> --own-json <datei.json> [liste]   eigene Angaben einspielen ([{sha1s:[…], title, year, …}], ersetzt abgerufene);
 //!                                            Inhalte mit eigenen Angaben bleiben unberührt, optional in eine Liste
 //! c64scan <db> --requires <werte|-> <sha1> …   Zusatzhardware setzen (ultimate, ultimate_audio, upic, reu, reu16m; „-“ = keine)
+//! c64scan <db> --platform <c64|c16|vc20|-> <modell|-> <sha1> …   Rechner und Modell setzen („-“ = automatisch)
+//! c64scan <db> --source-platform <c64|c16|vc20> <ordner>   Rechner einer schon aufgenommenen Quelle setzen
 //!
 //! Ein Ordner kann auch auf einem Ultimate-Gerät liegen: `ftp://192.0.2.168/USB2/Spiele`,
 //! oder auf einem BMC64: `bmc64://192.0.2.170/SD/Spiele`, auf einem TeensyROM:
@@ -179,27 +181,28 @@ fn main() -> Result<()> {
             );
             return Ok(());
         }
-        let frame =
-            breadbin_core::screenshot::capture(host, "", std::time::Duration::from_secs(6))?;
+        use breadbin_core::screenshot;
+        let shot = screenshot::capture(host, "", std::time::Duration::from_secs(6))?;
         let empfangen = t.elapsed();
-        let palette =
-            breadbin_core::screenshot::device_palette(&breadbin_core::launch::Rest::new(host, ""));
-        let png = breadbin_core::screenshot::to_png(
-            &frame,
+        let (palette, herkunft) = if shot.palette.is_some() {
+            (shot.colors(), "Palette aus dem Videostrom")
+        } else {
+            match screenshot::device_palette(&breadbin_core::launch::Rest::new(host, "")) {
+                Some(p) => (p, "eigene Palette des Geräts"),
+                None => (screenshot::PALETTE, "Standardfarben"),
+            }
+        };
+        let png = screenshot::to_png(
+            &shot.frame,
             rest.get(3).map(String::as_str) != Some("voll"),
-            &palette.unwrap_or(breadbin_core::screenshot::PALETTE),
+            &palette,
         )?;
         std::fs::write(out, &png)?;
         println!(
-            "{out}: 384×{} empfangen in {:.1} s, {} Byte PNG, {} ({:.1} s)",
-            frame.height,
+            "{out}: 384×{} empfangen in {:.1} s, {} Byte PNG, {herkunft} ({:.1} s)",
+            shot.frame.height,
             empfangen.as_secs_f64(),
             png.len(),
-            if palette.is_some() {
-                "eigene Palette des Geräts"
-            } else {
-                "Standardfarben"
-            },
             (t.elapsed() - empfangen).as_secs_f64()
         );
         return Ok(());
@@ -462,6 +465,16 @@ fn main() -> Result<()> {
         return Ok(());
     }
 
+    // --emu-insert <programm> <zielordner> <sha1>: Diskette im laufenden Emulator einlegen (C64EMUL8R)
+    if rest.first().map(String::as_str) == Some("--emu-insert") && rest.len() >= 4 {
+        let dir = std::path::Path::new(&rest[2]);
+        println!(
+            "{}",
+            breadbin_core::emulator::insert(&conn, &rest[3], &rest[1], dir, &|_| String::new())?
+        );
+        return Ok(());
+    }
+
     // --emu <programm> <zielordner> <suchtext|sha1> [weitere Disketten-SHA1 …]: im Emulator starten
     if rest.first().map(String::as_str) == Some("--emu") && rest.len() >= 4 {
         let (prog, dir, query) = (&rest[1], &rest[2], &rest[3]);
@@ -488,6 +501,35 @@ fn main() -> Result<()> {
             &|_| String::new(),
         )?;
         println!("{} → {}", r.message, r.file);
+        return Ok(());
+    }
+
+    if rest.first().map(String::as_str) == Some("--platform") && rest.len() >= 4 {
+        let value = |s: &str| {
+            if s == "-" {
+                String::new()
+            } else {
+                s.to_string()
+            }
+        };
+        db::set_platform_choice(
+            &conn,
+            &rest[3..],
+            Some(&value(&rest[1])),
+            Some(&value(&rest[2])),
+        )?;
+        println!("{} Inhalte", rest.len() - 3);
+        return Ok(());
+    }
+
+    if rest.first().map(String::as_str) == Some("--source-platform") && rest.len() == 3 {
+        let id = db::list_sources(&conn)?
+            .into_iter()
+            .find(|s| s.location == rest[2])
+            .context("Quelle nicht gefunden")?
+            .id;
+        db::set_source_platform(&conn, id, &rest[1])?;
+        println!("{}: {}", rest[2], db::platform(&rest[1]).name);
         return Ok(());
     }
 

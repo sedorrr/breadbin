@@ -25,7 +25,7 @@ use walkdir::WalkDir;
 
 use crate::ftp;
 use crate::remote::{self, Remote};
-use crate::{db, formats, names};
+use crate::{amiga, db, formats, names};
 
 /// Größte einzelne C64-Datei, die eingelesen wird (größte übliche: EasyFlash-CRT, 1 MB).
 const MAX_FILE: u64 = 16 * 1024 * 1024;
@@ -93,6 +93,21 @@ pub fn hashes(data: &[u8]) -> Hashes {
     }
 }
 
+fn source_is_vc20(conn: &Connection, source_id: i64) -> Result<bool> {
+    Ok(conn
+        .prepare_cached("SELECT platform = 'vc20' FROM sources WHERE id = ?")?
+        .query_row([source_id], |r| r.get(0))?)
+}
+
+/// Format zu einer Dateiendung. Rohe Module (`.20`, `.60`, `.a0` …) nur in Quellen für den VC20, sonst könnte das alles sein.
+fn format_in_source(conn: &Connection, source_id: i64, ext: &str) -> Result<Option<&'static str>> {
+    if let Some(f) = formats::format_for_ext(ext) {
+        return Ok(Some(f));
+    }
+    let module = crate::vc20::Block::from_ext(ext).is_some() && source_is_vc20(conn, source_id)?;
+    Ok(module.then_some("CRT"))
+}
+
 /// Eine Datei (oder ein ZIP-Mitglied) eintragen. `name` liefert Titel, Jahr und Herausgeber.
 #[allow(clippy::too_many_arguments)]
 pub fn ingest(
@@ -107,17 +122,46 @@ pub fn ingest(
     data: &[u8],
     scan_id: i64,
 ) -> Result<()> {
+    let unpacked = if format == "ADF" && amiga::is_gzip(data) {
+        Some(amiga::unpack_adz(data)?)
+    } else {
+        None
+    };
+    let data = unpacked.as_deref().unwrap_or(data);
     let h = hashes(data);
     let new_content = conn.execute(
         "INSERT OR IGNORE INTO contents(sha1, md5, crc32, size, format) VALUES(?, ?, ?, ?, ?)",
         params![h.sha1, h.md5, h.crc32, data.len() as i64, format],
     )? == 1;
-    if new_content {
-        let info = formats::analyze(format, data);
+    // Bisher als beschädigt Eingestuftes noch einmal ansehen: Eine neuere Fassung kennt vielleicht den Aufbau.
+    let analyze = new_content
+        || conn
+            .prepare_cached("SELECT detail LIKE '%beschädigt%' FROM contents WHERE sha1 = ?")?
+            .query_row([&h.sha1], |r| r.get::<_, Option<bool>>(0))?
+            .unwrap_or(false);
+    if analyze {
+        let mut info = formats::analyze(format, data);
+        if format == "CRT"
+            && info.platform.is_none()
+            && source_is_vc20(conn, source_id)?
+            && let Some(detail) = crate::vc20::module_detail(
+                &base_name(if member.is_empty() { path } else { member }),
+                data,
+            )
+        {
+            info.detail = Some(detail);
+        }
         conn.execute(
-            "UPDATE contents SET image_name = ?, detail = ? WHERE sha1 = ?",
-            params![info.image_name, info.detail, h.sha1],
+            "UPDATE contents SET image_name = ?, detail = ?, detected = ? WHERE sha1 = ?",
+            params![
+                info.image_name,
+                info.detail,
+                info.platform.unwrap_or_default(),
+                h.sha1
+            ],
         )?;
+        conn.prepare_cached("DELETE FROM entries WHERE sha1 = ?")?
+            .execute([&h.sha1])?;
         let mut st = conn.prepare_cached(
             "INSERT INTO entries(sha1, idx, name, kind, blocks) VALUES(?, ?, ?, ?, ?)",
         )?;
@@ -125,12 +169,17 @@ pub fn ingest(
             st.execute(params![h.sha1, i as i64, e.name, e.kind, e.blocks])?;
         }
     }
-    let n = names::parse_file_stem(name_stem);
+    let n = if format == "ADF" {
+        names::parse_file_stem(&amiga::title_stem(name_stem))
+    } else {
+        names::parse_file_stem(name_stem)
+    };
     conn.execute(
         "INSERT OR REPLACE INTO files(source_id, path, member, fsize, fmtime, sha1, title, year, publisher, seen)
          VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         params![source_id, path, member, fsize, fmtime, h.sha1, n.title, n.year, n.publisher, scan_id],
     )?;
+    db::refresh_platforms(conn, Some(&h.sha1))?;
     Ok(())
 }
 
@@ -304,7 +353,7 @@ fn scan_item(
         return Ok(0);
     }
     let is_zip = ext.eq_ignore_ascii_case("zip");
-    let Some(format) = formats::format_for_ext(ext).or(is_zip.then_some("ZIP")) else {
+    let Some(format) = format_in_source(conn, source_id, ext)?.or(is_zip.then_some("ZIP")) else {
         return Ok(0);
     };
     if mark_if_unchanged(
@@ -404,7 +453,7 @@ fn read_item(
         }
         let member = f.name()?.to_string();
         let (mstem, mext) = stem_and_ext(&member);
-        let Some(mformat) = formats::format_for_ext(mext) else {
+        let Some(mformat) = format_in_source(conn, source_id, mext)? else {
             continue;
         };
         if mstem.starts_with("._") || member.contains("__MACOSX/") {
@@ -523,6 +572,7 @@ impl<'a> Run<'a> {
                 params![self.scan_id / 1000, self.source_id],
             )?;
         }
+        db::refresh_platforms(self.conn, None)?;
         self.conn.execute_batch("COMMIT")?;
         self.p.current.clear();
         report(&self.p);
@@ -730,6 +780,60 @@ mod tests {
 
     fn scan(conn: &Connection, id: i64) -> Progress {
         scan_local(conn, id, &AtomicBool::new(false), &mut |_| {}).unwrap()
+    }
+
+    #[test]
+    fn amiga_disketten() {
+        let t = tempfile::tempdir().unwrap();
+        // Je Diskette ein anderer Inhalt; `DOS` im Startblock genügt, um als Amiga-Diskette zu gelten.
+        let disk = |n: u8| {
+            let mut d = vec![0u8; 901_120];
+            d[..3].copy_from_slice(b"DOS");
+            d[5000] = n;
+            d
+        };
+        for n in 1..=11u8 {
+            let name = format!("BloodNet (1994)(MicroProse)(AGA)[h X](Disk {n:02} of 11).adf");
+            std::fs::write(t.path().join(name), disk(n)).unwrap();
+        }
+        std::fs::write(t.path().join("Turrican 2.adf"), disk(50)).unwrap();
+        let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        std::io::Write::write_all(&mut e, &disk(50)).unwrap();
+        std::fs::write(t.path().join("Turrican II.adz"), e.finish().unwrap()).unwrap();
+        std::fs::write(t.path().join("kaputt.adf"), b"zu kurz").unwrap();
+
+        let conn = db::open_in_memory().unwrap();
+        let id = db::add_local_source(&conn, t.path()).unwrap();
+        db::set_source_platform(&conn, id, "amiga").unwrap();
+        let p = scan(&conn, id);
+        assert_eq!((p.read, p.errors.len()), (14, 0));
+        let rows = db::search(&conn, "", None, 100).unwrap();
+        assert_eq!(rows.len(), 13, "ADF und ADZ mit gleichem Inhalt sind eins");
+        assert!(
+            rows.iter()
+                .all(|r| r.platform == "amiga" && r.format == "ADF")
+        );
+        let last = rows
+            .iter()
+            .find(|r| r.disk.as_deref() == Some("11"))
+            .unwrap();
+        assert_eq!(
+            (last.title.as_str(), last.year.as_deref()),
+            ("BloodNet", Some("1994"))
+        );
+        let grouped = db::search_with(
+            &conn,
+            &db::Search {
+                group: true,
+                limit: 100,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(grouped.len(), 3);
+        let g = grouped.iter().find(|r| r.title == "BloodNet").unwrap();
+        assert_eq!((g.disks, g.disk.as_deref()), (11, Some("1")));
+        assert_eq!(db::platforms_in_use(&conn).unwrap(), ["amiga"]);
     }
 
     #[test]

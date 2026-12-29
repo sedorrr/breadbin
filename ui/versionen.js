@@ -2,6 +2,23 @@
 // Neue Fassung oben anfügen: { v, date, de: [...], en: [...] }.
 const VERSIONS = [
   {
+    v: "0.10.0", date: "2026-12-29",
+    de: ["Neue Systeme neben dem C64: C16/Plus4, VC20 und Amiga, mit Filter und Modell je Spiel",
+      "Starten in VICE oder auf BMC64 (C16/Plus4, VC20) sowie in Amiberry, WinUAE, FS-UAE und vAmiga (Amiga)",
+      "Gemeinschaftsdaten je System wählbar, Vorgabe nur C64", "C64EMUL8R als weiterer Emulator",
+      "Ultimate ab Firmware 3.16: Bildschirmfoto und Livebild in den Farben des Spiels, ohne Anhalten",
+      "Große Bibliotheken: Liste schneller und ohne Zwischendaten auf der Platte, Suche mit sehr vielen Treffern geht wieder",
+      "Sicherung zurückspielen: Geräte dieses Rechners auf Wunsch behalten",
+      "Bibliothek wird einmal umgestellt, ältere Fassungen öffnen sie danach nicht mehr"],
+    en: ["New systems next to the C64: C16/Plus4, VIC-20 and Amiga, with a filter and a model per game",
+      "Launch in VICE or on BMC64 (C16/Plus4, VIC-20) and in Amiberry, WinUAE, FS-UAE and vAmiga (Amiga)",
+      "Community data selectable per system, C64 only by default", "C64EMUL8R as a further emulator",
+      "Ultimate with firmware 3.16 or later: screenshot and live picture in the game's colours, without a pause",
+      "Large libraries: faster list without temporary data on the disk, searches with very many hits work again",
+      "Restoring a backup: optionally keep this computer's devices",
+      "The library is converted once, older versions cannot open it afterwards"],
+  },
+  {
     v: "0.9.10", date: "2026-12-23",
     de: ["SID-Musik (freiwillig, nur lokal): eigene Ansicht, HVSC-Songlängen und STIL, Favoriten",
       "SIDs abspielen auf Ultimate, BMC64, BMX, TeensyROM und in VICE, mit Stopp-Knopf",

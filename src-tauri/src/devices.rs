@@ -154,9 +154,10 @@ pub async fn launch_emulator(
     .map_err(err)?
 }
 
-/// Diskette in das zuletzt von Breadbin gestartete VICE einlegen (ohne Neustart).
+/// Diskette im Emulator einlegen (ohne Neustart): im zuletzt von Breadbin gestarteten VICE oder im offenen
+/// C64EMUL8R. `index` = eingestellter Emulator, Standard der erste.
 #[tauri::command]
-pub async fn emu_insert(app: AppHandle, sha1: String) -> CmdResult<String> {
+pub async fn emu_insert(app: AppHandle, sha1: String, index: Option<usize>) -> CmdResult<String> {
     let db_path = app.state::<AppState>().db_path.clone();
     let dir = db_path
         .parent()
@@ -164,7 +165,11 @@ pub async fn emu_insert(app: AppHandle, sha1: String) -> CmdResult<String> {
         .ok_or_else(|| err("Datenordner unbekannt"))?;
     tauri::async_runtime::spawn_blocking(move || {
         let conn = db::open(&db_path).map_err(err)?;
-        emulator::insert(&conn, &sha1, &dir, &|h| device_password(h)).map_err(err)
+        let emu = emulator::list(&conn)
+            .into_iter()
+            .nth(index.unwrap_or(0))
+            .unwrap_or_default();
+        emulator::insert(&conn, &sha1, &emu.path, &dir, &|h| device_password(h)).map_err(err)
     })
     .await
     .map_err(err)?

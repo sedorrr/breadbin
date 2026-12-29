@@ -69,6 +69,41 @@ fn set_source_games(state: State<AppState>, id: i64, on: bool) -> CmdResult<()> 
     db::set_source_games(&state.conn.lock().unwrap(), id, on).map_err(err)
 }
 
+/// Rechner, für den die Spiele einer Quelle sind.
+#[tauri::command]
+fn set_source_platform(state: State<AppState>, id: i64, platform: String) -> CmdResult<()> {
+    if state.scan_cancel.lock().unwrap().is_some() {
+        return Err(tr!(
+            "Während eines Scans lässt sich das System einer Quelle nicht ändern.",
+            "The system of a source cannot be changed while a scan is running."
+        ));
+    }
+    db::set_source_platform(&state.conn.lock().unwrap(), id, &platform).map_err(err)
+}
+
+/// Alle Rechner, die diese Fassung kennt.
+#[tauri::command]
+fn platforms() -> &'static [db::Platform] {
+    db::PLATFORMS
+}
+
+/// Angabe des Nutzers zu Rechner und Modell; `None` = unverändert, leer = automatisch.
+#[tauri::command]
+fn set_platform_choice(
+    state: State<AppState>,
+    sha1s: Vec<String>,
+    platform: Option<String>,
+    model: Option<String>,
+) -> CmdResult<()> {
+    db::set_platform_choice(
+        &state.conn.lock().unwrap(),
+        &sha1s,
+        platform.as_deref(),
+        model.as_deref(),
+    )
+    .map_err(err)
+}
+
 #[tauri::command]
 fn remove_source(state: State<AppState>, id: i64) -> CmdResult<()> {
     if state.scan_cancel.lock().unwrap().is_some() {
@@ -232,13 +267,93 @@ async fn community_update(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> CmdResult<share::ImportReport> {
-    let url = scraper::community_url(&state);
-    let report = community_fetch_import(&app, &state, url).await?;
-    // Merken, damit die selbsttätige Aktualisierung diesen Stand nicht noch einmal lädt.
-    let conn = state.conn.lock().unwrap();
-    db::set_setting(&conn, "community_checked", &unix_now().to_string()).map_err(err)?;
-    db::set_setting(&conn, "community_created", &report.created.to_string()).map_err(err)?;
-    Ok(report)
+    community_load(&app, &state, true)
+        .await
+        .map(Option::unwrap_or_default)
+}
+
+/// Gemeinschaftsdaten der gewählten Systeme laden, je System eine Datei. Ohne `force` nur, was laut `stand.json` neuer
+/// ist als der gemerkte Stand; `None` = nichts Neues.
+async fn community_load(
+    app: &AppHandle,
+    state: &AppState,
+    force: bool,
+) -> CmdResult<Option<share::ImportReport>> {
+    let base = scraper::community_url(state);
+    let agent = concat!("Breadbin/", env!("CARGO_PKG_VERSION"));
+    let systems = share::community_systems(&state.conn.lock().unwrap());
+    if systems.is_empty() && force {
+        return Err(tr!(
+            "In den Einstellungen ist kein System für die Gemeinschaftsdaten gewählt.",
+            "No system is selected for the community data in Settings."
+        ));
+    }
+    let mut total: Option<share::ImportReport> = None;
+    for id in systems {
+        let name = db::platform(id).name;
+        let key = share::community_created_key(id);
+        let Some(url) = share::community_url_for(&base, id) else {
+            // Eigener Server mit anderem Dateinamen: Dort gibt es nur die eine Datei.
+            if force {
+                total.get_or_insert_default().notes.push(tr!(
+                    "{name}: Auf dem eingestellten Server heißt die Datei nicht breadbin-db.zip – dort lassen sich nur C64-Daten laden.",
+                    "{name}: the file on the configured server is not called breadbin-db.zip – only C64 data can be loaded from there."
+                ));
+            }
+            continue;
+        };
+        if !force {
+            let known = db::get_setting(&state.conn.lock().unwrap(), &key)
+                .ok()
+                .flatten()
+                .and_then(|v| v.parse::<i64>().ok());
+            let stand = match share::stand_url(&url) {
+                Some(su) => tauri::async_runtime::spawn_blocking(move || {
+                    share::fetch_json::<share::Stand>(&su, agent)
+                })
+                .await
+                .map_err(err)?
+                .ok(),
+                None => None,
+            };
+            if let (Some(stand), Some(known)) = (&stand, known)
+                && stand.created <= known
+            {
+                continue;
+            }
+        }
+        match community_fetch_import(app, state, url).await? {
+            Some(report) => {
+                db::set_setting(
+                    &state.conn.lock().unwrap(),
+                    &key,
+                    &report.created.to_string(),
+                )
+                .map_err(err)?;
+                total.get_or_insert_default().add(report);
+            }
+            // Für den C64 bleibt ein fehlender Stand ein Fehler, andere Systeme kommen erst noch.
+            None if id == db::DEFAULT_PLATFORM => {
+                return Err(tr!(
+                    "Gemeinschaftsdaten nicht gefunden (Fehler 404). Bitte die Adresse in den Einstellungen prüfen.",
+                    "Community data not found (error 404). Please check the address in Settings."
+                ));
+            }
+            None if force => total.get_or_insert_default().notes.push(tr!(
+                "Für {name} gibt es noch keine Gemeinschaftsdaten.",
+                "There is no community data for {name} yet."
+            )),
+            None => {}
+        }
+    }
+    // Merken, damit die selbsttätige Aktualisierung erst in einer Woche wieder nachsieht.
+    db::set_setting(
+        &state.conn.lock().unwrap(),
+        "community_checked",
+        &unix_now().to_string(),
+    )
+    .map_err(err)?;
+    Ok(total)
 }
 
 /// Zwischenstand beim Laden der Gemeinschaftsdaten (Ereignis `community-progress`).
@@ -250,12 +365,13 @@ struct CommunityProgress {
     total: Option<u64>,
 }
 
-/// Gemeinschaftsdaten laden (Datenbank frei) und einlesen; meldet unterwegs den Stand.
+/// Eine Datei der Gemeinschaftsdaten laden (Datenbank frei) und einlesen; meldet unterwegs den Stand. `None`, wenn es
+/// sie auf dem Server nicht gibt.
 async fn community_fetch_import(
     app: &AppHandle,
     state: &AppState,
     url: String,
-) -> CmdResult<share::ImportReport> {
+) -> CmdResult<Option<share::ImportReport>> {
     let agent = concat!("Breadbin/", env!("CARGO_PKG_VERSION"));
     let a = app.clone();
     let file = tauri::async_runtime::spawn_blocking(move || {
@@ -271,8 +387,12 @@ async fn community_fetch_import(
         })
     })
     .await
-    .map_err(err)?
     .map_err(err)?;
+    let file = match file {
+        Ok(f) => f,
+        Err(e) if e.is::<share::NotPublished>() => return Ok(None),
+        Err(e) => return Err(err(e)),
+    };
     let result = share::import_with(
         &mut state.conn.lock().unwrap(),
         &state.media_dir,
@@ -290,7 +410,7 @@ async fn community_fetch_import(
     )
     .map_err(err);
     let _ = std::fs::remove_file(&file);
-    result
+    result.map(Some)
 }
 
 fn unix_now() -> i64 {
@@ -325,37 +445,7 @@ async fn community_auto_update(
             return Ok(None);
         }
     }
-    let url = scraper::community_url(&state);
-    let agent = concat!("Breadbin/", env!("CARGO_PKG_VERSION"));
-    let known = db::get_setting(&state.conn.lock().unwrap(), "community_created")
-        .ok()
-        .flatten()
-        .and_then(|v| v.parse::<i64>().ok());
-    let stand = match share::stand_url(&url) {
-        Some(su) => tauri::async_runtime::spawn_blocking(move || {
-            share::fetch_json::<share::Stand>(&su, agent)
-        })
-        .await
-        .map_err(err)?
-        .ok(),
-        None => None,
-    };
-    if let (Some(stand), Some(known)) = (&stand, known)
-        && stand.created <= known
-    {
-        db::set_setting(
-            &state.conn.lock().unwrap(),
-            "community_checked",
-            &unix_now().to_string(),
-        )
-        .map_err(err)?;
-        return Ok(None);
-    }
-    let report = community_fetch_import(&app, &state, url).await?;
-    let conn = state.conn.lock().unwrap();
-    db::set_setting(&conn, "community_checked", &unix_now().to_string()).map_err(err)?;
-    db::set_setting(&conn, "community_created", &report.created.to_string()).map_err(err)?;
-    Ok(Some(report))
+    community_load(&app, &state, false).await
 }
 
 /// Beim Start höchstens so oft (Sekunden) nach einer neuen Fassung fragen; der Knopf im Über-Dialog
@@ -448,7 +538,7 @@ async fn community_submit(
             .filter(|g| !skip.contains(&g.0.sha1))
             .collect();
         if games.is_empty() {
-            return Err(share::nothing_new().to_string());
+            return Err(share::nothing_new_for(&conn).to_string());
         }
         share::submission_chunks(games, &state.media_dir)
     };
@@ -574,8 +664,13 @@ async fn backup_library(
 
 /// Sicherung zurückspielen: ersetzt die Datenbank und die SID-Datei (die bisherigen bleiben als
 /// `spiele.vor-wiederherstellung.sqlite` und `….sids.sqlite` liegen) und ergänzt die Bilder.
+/// `keep_devices`: Geräte dieses Rechners behalten statt der aus der Sicherung.
 #[tauri::command]
-async fn restore_library(state: State<'_, AppState>, path: String) -> CmdResult<usize> {
+async fn restore_library(
+    state: State<'_, AppState>,
+    path: String,
+    keep_devices: bool,
+) -> CmdResult<usize> {
     use breadbin_core::backup;
     let src = PathBuf::from(&path);
     let staged = state.db_path.with_extension("wiederherstellung.sqlite");
@@ -606,7 +701,7 @@ async fn restore_library(state: State<'_, AppState>, path: String) -> CmdResult<
             &mut *conn,
             Connection::open_in_memory().map_err(err)?,
         ));
-        match backup::swap_in(&state.db_path, &staged) {
+        match backup::swap_in(&state.db_path, &staged, keep_devices) {
             Ok(c) => *conn = c,
             Err(e) => {
                 // swap_in hat die bisherige Bibliothek zurückgelegt.
@@ -908,6 +1003,9 @@ fn main() {
             submission_gaps,
             export_share,
             import_share,
+            set_source_platform,
+            platforms,
+            set_platform_choice,
             community_update,
             community_auto_update,
             check_update,

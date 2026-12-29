@@ -1,5 +1,7 @@
 //! Kern von Breadbin (C64 Game Library): Formate, Scanner und Datenbank – ohne Oberfläche.
 
+pub mod adf;
+pub mod amiga;
 pub mod awake;
 pub mod backup;
 pub mod bmc64;
@@ -26,4 +28,5 @@ pub mod sid;
 pub mod sidprg;
 pub mod teensyrom;
 pub mod update;
+pub mod vc20;
 pub mod vicemon;

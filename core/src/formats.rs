@@ -23,6 +23,9 @@ pub struct FileInfo {
     /// Kurze technische Angabe, z. B. Modultyp oder Ladeadresse.
     pub detail: Option<String>,
     pub entries: Vec<DirEntry>,
+    /// Rechner laut Dateikopf (Kennung aus [`crate::db::PLATFORMS`]), nur wenn der Kopf ihn eindeutig nennt.
+    /// Ladeadressen und Disketten sagen dazu nichts Sicheres (`$1001` haben C16 und VC 20).
+    pub platform: Option<&'static str>,
 }
 
 /// Formatkennung (Großbuchstaben) zu einer Dateiendung, `None` für fremde Dateien.
@@ -37,6 +40,8 @@ pub fn format_for_ext(ext: &str) -> Option<&'static str> {
         "g64" => "G64",
         "t64" => "T64",
         "tap" => "TAP",
+        // ADZ ist ein gepacktes ADF; der Scan packt es vorher aus.
+        "adf" | "adz" => "ADF",
         _ => return None,
     })
 }
@@ -52,8 +57,20 @@ pub fn analyze(format: &str, data: &[u8]) -> FileInfo {
         "G64" => g64(data),
         "T64" => t64(data),
         "TAP" => tap(data),
+        "ADF" => adf(data),
         _ => FileInfo::default(),
     }
+}
+
+/// Amiga-Diskette. Die Endung gibt es nur dort, deshalb steht der Rechner auch bei Unlesbarem fest.
+fn adf(data: &[u8]) -> FileInfo {
+    crate::adf::read(data).map_or_else(
+        || FileInfo {
+            platform: Some("amiga"),
+            ..damaged("ADF")
+        },
+        |a| a.file_info(),
+    )
 }
 
 fn damaged(what: &str) -> FileInfo {
@@ -72,6 +89,7 @@ pub fn detail_en(s: &str) -> String {
     for (de, en) in [
         ("Ladeadresse ", "Load address "),
         ("Normales Modul,", "Normal cartridge,"),
+        ("Modul $", "Cartridge $"),
         ("Modultyp ", "Cartridge type "),
         ("Band-Abbild Version ", "Tape image version "),
     ] {
@@ -85,7 +103,19 @@ pub fn detail_en(s: &str) -> String {
     {
         return format!("GCR image, {n} half tracks");
     }
-    s.to_string()
+    // Amiga: Aufzählung aus `Adf::file_info`.
+    s.split(", ")
+        .map(|part| match part {
+            "eigenes Format" => "custom format",
+            "eigenes Format oder unlesbar" => "custom format or unreadable",
+            "leer" => "empty",
+            "startfähig" => "bootable",
+            "erweitertes ADF" => "extended ADF",
+            "Verzeichnis beschädigt" => "directory damaged",
+            other => other,
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn u16le(d: &[u8], o: usize) -> u16 {
@@ -196,6 +226,22 @@ pub fn crt_type_name(t: u16) -> Option<&'static str> {
 }
 
 fn crt(d: &[u8]) -> FileInfo {
+    if d.len() >= 0x40 && &d[..16] == b"PLUS4 CARTRIDGE " {
+        return FileInfo {
+            image_name: Some(decode_padded_ascii(&d[0x20..0x40])).filter(|s| !s.is_empty()),
+            detail: Some(format!("Plus/4, {} KB", d.len().div_ceil(1024))),
+            platform: Some("c16"),
+            ..Default::default()
+        };
+    }
+    if crate::vc20::is_crt(d) && d.len() >= 0x40 {
+        return FileInfo {
+            image_name: Some(decode_padded_ascii(&d[0x20..0x40])).filter(|s| !s.is_empty()),
+            detail: Some(format!("VC20, {} KB", d.len().div_ceil(1024))),
+            platform: Some("vc20"),
+            ..Default::default()
+        };
+    }
     if d.len() < 0x40 || &d[..16] != b"C64 CARTRIDGE   " {
         return damaged("CRT");
     }
@@ -205,6 +251,7 @@ fn crt(d: &[u8]) -> FileInfo {
     FileInfo {
         image_name: Some(decode_padded_ascii(&d[0x20..0x40])).filter(|s| !s.is_empty()),
         detail: Some(format!("{typ}, {kb} KB")),
+        platform: Some("c64"),
         ..Default::default()
     }
 }
@@ -311,7 +358,93 @@ fn cbm_disk(d: &[u8], geo: Geometry) -> FileInfo {
         image_name: Some(disk_name),
         detail: Some(format!("ID {id}")),
         entries,
+        platform: None,
     }
+}
+
+/// Höchstens so viele Dateien passen in das Verzeichnis eines D64 (18 Sektoren zu je 8 Einträgen).
+const D64_MAX_FILES: usize = 144;
+
+/// Baut ein D64 aus Programmdateien (Name in PETSCII, Inhalt samt Ladeadresse), in dieser Reihenfolge im Verzeichnis.
+/// `None`, wenn nicht alles darauf passt.
+pub fn make_d64(disk: &[u8], files: &[(Vec<u8>, Vec<u8>)]) -> Option<Vec<u8>> {
+    if files.len() > D64_MAX_FILES {
+        return None;
+    }
+    let pad = |name: &[u8]| {
+        let mut n = [0xA0u8; 16];
+        let len = name.len().min(16);
+        n[..len].copy_from_slice(&name[..len]);
+        n
+    };
+    let mut d = vec![0u8; 683 * 256];
+    let mut used = HashSet::from([(18u8, 0u8)]);
+    // Neben dem Verzeichnis anfangen und nach außen gehen, wie es die 1541 tut.
+    let mut tracks: Vec<u8> = (1..=35).filter(|t| *t != 18).collect();
+    tracks.sort_by_key(|t| t.abs_diff(18));
+    let mut free: Vec<(u8, u8)> = Vec::new();
+    for t in tracks {
+        // Versatz 10 wie bei der 1541, freie Sektoren danach der Reihe nach.
+        let n = sectors_1541(t);
+        let (mut s, mut seen) = (0, vec![false; n as usize]);
+        for _ in 0..n {
+            while seen[s as usize] {
+                s = (s + 1) % n;
+            }
+            seen[s as usize] = true;
+            free.push((t, s));
+            s = (s + 10) % n;
+        }
+    }
+    let mut free = free.into_iter();
+
+    let dir_sectors = files.len().div_ceil(8).max(1) as u8;
+    for s in 1..=dir_sectors {
+        used.insert((18, s));
+        let o = offset_1541(18, s)?;
+        (d[o], d[o + 1]) = if s < dir_sectors {
+            (18, s + 1)
+        } else {
+            (0, 0xFF)
+        };
+    }
+    for (i, (name, data)) in files.iter().enumerate() {
+        let chain: Vec<(u8, u8)> = free
+            .by_ref()
+            .take(data.len().div_ceil(254).max(1))
+            .collect();
+        let e = offset_1541(18, 1 + (i / 8) as u8)? + (i % 8) * 32;
+        d[e + 2] = 0x82;
+        (d[e + 3], d[e + 4]) = *chain.first()?;
+        d[e + 5..e + 21].copy_from_slice(&pad(name));
+        d[e + 30..e + 32].copy_from_slice(&(chain.len() as u16).to_le_bytes());
+        if chain.len() < data.len().div_ceil(254) {
+            return None;
+        }
+        for (k, part) in data.chunks(254).enumerate() {
+            let o = offset_1541(chain[k].0, chain[k].1)?;
+            (d[o], d[o + 1]) = match chain.get(k + 1) {
+                Some(next) => *next,
+                None => (0, part.len() as u8 + 1),
+            };
+            d[o + 2..o + 2 + part.len()].copy_from_slice(part);
+        }
+        used.extend(chain);
+    }
+
+    let bam = offset_1541(18, 0)?;
+    d[bam..bam + 4].copy_from_slice(&[18, 1, 0x41, 0]);
+    for t in 1..=35u8 {
+        let o = bam + 4 * t as usize;
+        for s in (0..sectors_1541(t)).filter(|s| !used.contains(&(t, *s))) {
+            d[o] += 1;
+            d[o + 1 + s as usize / 8] |= 1 << (s % 8);
+        }
+    }
+    d[bam + 0x90..bam + 0xAB].fill(0xA0);
+    d[bam + 0x90..bam + 0xA0].copy_from_slice(&pad(disk));
+    d[bam + 0xA2..bam + 0xA7].copy_from_slice(b"BB\xA02A");
+    Some(d)
 }
 
 /// Programmdatei einer Diskette, für Geräte, die nur einzelne Dateien laden (TeensyROM).
@@ -325,6 +458,29 @@ pub enum DiskProgram {
     NoProgram,
     /// Verzeichnis oder Sektorkette unlesbar.
     Damaged,
+}
+
+/// Ladeadresse und ungefähre Länge (volle Blöcke) der ersten Programmdatei eines D64/D71/D81.
+pub fn first_program(format: &str, d: &[u8]) -> Option<(u16, usize)> {
+    let geo = match format {
+        "D64" => Geometry::D64,
+        "D71" => Geometry::D71,
+        "D81" => Geometry::D81,
+        _ => return None,
+    };
+    let (_, _, (mut t, mut s)) = geo.header();
+    let mut visited = HashSet::new();
+    while t != 0 && visited.insert((t, s)) && visited.len() <= 300 {
+        let off = geo.offset(t, s).filter(|o| o + 256 <= d.len())?;
+        let sec = &d[off..off + 256];
+        if let Some(e) = sec.chunks(32).find(|e| e[2] & 7 == 2) {
+            let at = geo.offset(e[3], e[4]).filter(|o| o + 256 <= d.len())?;
+            let blocks = usize::from(e[30]) + 256 * usize::from(e[31]);
+            return Some((u16le(d, at + 2), blocks.saturating_sub(1) * 254));
+        }
+        (t, s) = (sec[0], sec[1]);
+    }
+    None
 }
 
 /// Holt die einzige Programmdatei aus einem D64/D71/D81 (`format` in Großbuchstaben).
@@ -400,10 +556,18 @@ fn g64(d: &[u8]) -> FileInfo {
 }
 
 fn tap(d: &[u8]) -> FileInfo {
-    if d.len() < 20 || &d[..12] != b"C64-TAPE-RAW" {
+    // C16 und Plus/4 haben einen eigenen Kopf. Das Rechnerbyte ($0D: 0 = C64, 1 = VC 20, 2 = C16) steht im
+    // C64-Kopf oft auf 0, auch bei Bändern anderer Rechner; 0 gilt deshalb nicht als eindeutig.
+    let c16 = d.len() >= 20 && &d[..12] == b"C16-TAPE-RAW";
+    if !c16 && (d.len() < 20 || &d[..12] != b"C64-TAPE-RAW") {
         return damaged("TAP");
     }
     FileInfo {
+        platform: if c16 || d[13] == 2 {
+            Some("c16")
+        } else {
+            crate::vc20::is_tap(d).then_some("vc20")
+        },
         detail: Some(format!("Band-Abbild Version {}", d[12])),
         ..Default::default()
     }
@@ -442,6 +606,7 @@ fn t64(d: &[u8]) -> FileInfo {
         image_name: Some(decode_padded_ascii(&d[0x28..0x40])).filter(|s| !s.is_empty()),
         detail: None,
         entries,
+        platform: None,
     }
 }
 
@@ -533,6 +698,27 @@ mod tests {
         assert_eq!(offset_1541(18, 19), None);
         assert_eq!(Geometry::D71.offset(36, 0), Some(683 * 256));
         assert_eq!(Geometry::D81.offset(40, 0), Some(39 * 40 * 256));
+    }
+
+    #[test]
+    fn d64_bauen() {
+        let one = |n: usize| (0..n).map(|i| i as u8).collect::<Vec<u8>>();
+        for len in [3, 254, 255, 5000] {
+            let img = make_d64(b"TEST", &[(b"SPIEL".to_vec(), one(len))]).unwrap();
+            assert_eq!(disk_program("D64", &img), DiskProgram::One(one(len)));
+        }
+        let files: Vec<_> = (0..10)
+            .map(|i| (format!("TEIL {i}").into_bytes(), one(1000 + i)))
+            .collect();
+        let img = make_d64(b"TEST", &files).unwrap();
+        assert_eq!(img.len(), 174_848);
+        let info = analyze("D64", &img);
+        assert_eq!(info.image_name.as_deref(), Some("TEST"));
+        assert_eq!(info.entries.len(), 10);
+        assert_eq!(info.entries[9].name, "TEIL 9");
+        // 664 Blöcke sind frei, mehr geht nicht.
+        assert!(make_d64(b"", &[(b"A".to_vec(), one(664 * 254))]).is_some());
+        assert!(make_d64(b"", &[(b"A".to_vec(), one(664 * 254 + 1))]).is_none());
     }
 
     #[test]
@@ -653,5 +839,30 @@ mod tests {
         );
         assert_eq!(format_for_ext("D64"), Some("D64"));
         assert_eq!(format_for_ext("txt"), None);
+    }
+
+    #[test]
+    fn plus4_koepfe() {
+        let mut crt = testdata::crt("MORIA8", 0);
+        crt[..16].copy_from_slice(b"PLUS4 CARTRIDGE ");
+        let info = analyze("CRT", &crt);
+        assert_eq!(info.platform, Some("c16"));
+        assert_eq!(info.image_name.as_deref(), Some("MORIA8"));
+        assert_eq!(info.detail.as_deref(), Some("Plus/4, 9 KB"));
+        assert_eq!(analyze("CRT", &testdata::crt("X", 0)).platform, Some("c64"));
+        let tap = |kopf: &[u8], rechner: u8| {
+            let mut d = vec![0u8; 24];
+            d[..12].copy_from_slice(kopf);
+            d[12] = 2;
+            d[13] = rechner;
+            analyze("TAP", &d)
+        };
+        let c16 = tap(b"C16-TAPE-RAW", 2);
+        assert_eq!(c16.platform, Some("c16"));
+        assert_eq!(c16.detail.as_deref(), Some("Band-Abbild Version 2"));
+        // Rechnerbyte 0 im C64-Kopf ist kein Beweis für den C64.
+        assert_eq!(tap(b"C64-TAPE-RAW", 0).platform, None);
+        // Die Ladeadresse allein sagt nichts.
+        assert_eq!(analyze("PRG", &[0x01, 0x10, 0]).platform, None);
     }
 }

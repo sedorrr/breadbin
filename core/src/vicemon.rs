@@ -26,6 +26,8 @@ const MAX_PATH: usize = 200;
 
 struct Session {
     port: u16,
+    /// Plattform (Kennung) des Rechners, den dieses VICE nachbildet.
+    platform: &'static str,
     started: Instant,
     conn: Option<TcpStream>,
 }
@@ -47,12 +49,18 @@ pub fn monitor_args(port: u16) -> Vec<String> {
 }
 
 /// Ein eben gestartetes VICE merken. Ältere Sitzungen bleiben (ihre Verbindung darf nicht zugehen).
-pub fn register(port: u16) {
+pub fn register(port: u16, platform: &'static str) {
     SESSIONS.lock().unwrap().push(Session {
         port,
+        platform,
         started: Instant::now(),
         conn: None,
     });
+}
+
+/// Plattform des zuletzt gestarteten VICE; alle Befehle hier gehen an dieses.
+pub fn session_platform() -> Option<&'static str> {
+    SESSIONS.lock().unwrap().last().map(|s| s.platform)
 }
 
 /// Gibt es ein von Breadbin gestartetes VICE (ob es noch läuft, zeigt erst der nächste Befehl)?
@@ -258,16 +266,18 @@ pub fn screenshot_png(crop: bool) -> Result<Vec<u8>> {
     to_png(img, crop)
 }
 
-/// VICE-Bild (mit Rahmen, PAL 384 × 272, Bildschirm ab 32/35) → PNG wie beim Ultimate.
+/// VICE-Bild mit Rahmen → PNG wie beim Ultimate. PAL gemessen: VIC-II 384 × 272, Bildschirm ab 32/35; TED (xplus4)
+/// 384 × 288, Bildschirm ab 32/40.
 fn to_png(img: image::RgbImage, crop: bool) -> Result<Vec<u8>> {
-    let img = if crop {
+    // VC20: viele Spiele verschieben oder vergrößern den Bildschirm, darum bleibt dort das ganze Bild.
+    let img = if crop && session_platform() != Some("vc20") {
         let (w, h) = img.dimensions();
         anyhow::ensure!(w >= 320 && h >= 200, "Bild zu klein");
         // PAL wie gemessen; andere Größen (NTSC, anderer Rahmen) mittig.
-        let (x0, y0) = if (w, h) == (384, 272) {
-            (32, 35)
-        } else {
-            ((w - 320) / 2, (h - 200) / 2)
+        let (x0, y0) = match (w, h) {
+            (384, 272) => (32, 35),
+            (384, 288) => (32, 40),
+            _ => ((w - 320) / 2, (h - 200) / 2),
         };
         image::imageops::crop_imm(&img, x0, y0, 320, 200).to_image()
     } else {
@@ -380,6 +390,7 @@ mod tests {
         let (port, h) = fake_monitor();
         SESSIONS.lock().unwrap().push(Session {
             port,
+            platform: "c64",
             started: Instant::now() - STARTUP,
             conn: None,
         });
@@ -404,7 +415,7 @@ mod tests {
             .stderr(std::process::Stdio::null())
             .spawn()
             .unwrap();
-        register(port);
+        register(port, "c64");
         attach(Path::new(&d64), "b.d64").unwrap();
         let png = screenshot_png(true).unwrap();
         let img = image::load_from_memory(&png).unwrap();

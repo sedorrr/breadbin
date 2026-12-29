@@ -330,7 +330,7 @@ dependencies = [
 
 [[package]]
 name = "breadbin"
-version = "0.9.10"
+version = "0.10.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -362,13 +362,14 @@ dependencies = [
 
 [[package]]
 name = "breadbin-core"
-version = "0.9.10"
+version = "0.10.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
  "breadbin-plugin-sdk",
  "chrono",
  "crc32fast",
+ "flate2",
  "hex",
  "if-addrs",
  "image",

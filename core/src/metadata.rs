@@ -30,7 +30,7 @@ pub trait GameSource: Send {
     fn game_info(&mut self, rom: &RomQuery, lang: &str) -> Result<Lookup>;
     fn download(&mut self, url: &str) -> Result<Vec<u8>>;
     /// Suche über den Namen, nur ein sicher passender Treffer zählt.
-    fn by_name(&mut self, _title: &str, _lang: &str) -> Result<Option<Game>> {
+    fn by_name(&mut self, _title: &str, _lang: &str, _system: u32) -> Result<Option<Game>> {
         Ok(None)
     }
 }
@@ -42,7 +42,7 @@ impl GameSource for screenscraper::Client {
     fn download(&mut self, url: &str) -> Result<Vec<u8>> {
         screenscraper::Client::download(self, url)
     }
-    fn by_name(&mut self, title: &str, lang: &str) -> Result<Option<Game>> {
+    fn by_name(&mut self, title: &str, lang: &str, system: u32) -> Result<Option<Game>> {
         // Ohne Trainer- und Versionskennung suchen, sonst findet ScreenScraper nichts.
         let name = screenscraper::clean_title(title);
         // Zu kurze Namen („4K“, „IT“) nimmt ScreenScraper nicht an – dann eben kein Namenstreffer.
@@ -50,14 +50,14 @@ impl GameSource for screenscraper::Client {
             return Ok(None);
         }
         let hits = self
-            .search_name(&name, lang)
+            .search_name(&name, lang, system)
             .map_err(|e| context_keep(e, "jeuRecherche"))?;
         let Some(best) = screenscraper::best_name_match(title, &hits) else {
             return Ok(None);
         };
         // Die Trefferliste ist teils unvollständig (Bilder, Beschreibung): Einzelabfrage. Scheitert
         // sie (ohne dass der ganze Lauf anhalten muss), reicht der Eintrag aus der Trefferliste.
-        Ok(match self.game_by_id(&best.id, lang) {
+        Ok(match self.game_by_id(&best.id, lang, system) {
             Ok(Lookup::Found(g)) => Some(*g),
             Ok(Lookup::NotFound) => Some(best.clone()),
             Err(e)
@@ -112,7 +112,7 @@ pub fn pending(conn: &Connection, opts: &Options) -> Result<Vec<RomQuery>> {
                 (SELECT CASE WHEN f.member <> '' THEN f.member ELSE f.path END
                  FROM files f WHERE f.sha1 = c.sha1 ORDER BY f.id LIMIT 1),
                 m.status, m.provider,
-                (SELECT f.title FROM files f WHERE f.sha1 = c.sha1 ORDER BY f.id LIMIT 1)
+                (SELECT f.title FROM files f WHERE f.sha1 = c.sha1 ORDER BY f.id LIMIT 1), c.platform
          FROM contents c LEFT JOIN metadata m ON m.sha1 = c.sha1
          ORDER BY 5 COLLATE NOCASE",
     )?;
@@ -129,10 +129,11 @@ pub fn pending(conn: &Connection, opts: &Options) -> Result<Vec<RomQuery>> {
             r.get::<_, Option<String>>(5)?,
             r.get::<_, Option<String>>(6)?,
             r.get::<_, Option<String>>(7)?,
+            r.get::<_, String>(8)?,
         ))
     })?;
     for row in rows {
-        let (sha1, size, crc32, md5, path, status, provider, title) = row?;
+        let (sha1, size, crc32, md5, path, status, provider, title, platform) = row?;
         if wanted.as_ref().is_some_and(|w| !w.contains(&sha1)) {
             continue;
         }
@@ -159,6 +160,7 @@ pub fn pending(conn: &Connection, opts: &Options) -> Result<Vec<RomQuery>> {
         if take {
             let file_name = path.rsplit(['/', '\\']).next().unwrap_or(&path).to_string();
             out.push(RomQuery {
+                system: crate::db::platform(&platform).screenscraper,
                 file_name,
                 title: title.unwrap_or_default(),
                 size,
@@ -628,6 +630,8 @@ pub struct LibraryHit {
     pub provider: String,
     /// Wie viele Fassungen diese Angaben schon tragen.
     pub versions: i64,
+    /// Rechner der Fassung (Kennung aus [`crate::db::PLATFORMS`]).
+    pub platform: String,
 }
 
 /// Längste gemeinsame Zeichenfolge zweier (normalisierter) Titel.
@@ -665,9 +669,10 @@ pub fn search_library(
     }
     let mut st = conn.prepare(
         "SELECT m.sha1, m.title, m.year, m.publisher, m.genres, m.synopsis, m.provider,
-                COUNT(*) OVER (PARTITION BY LOWER(m.title),
-                    CASE WHEN m.provider LIKE 'own%' THEN 0 WHEN m.provider = 'shared' THEN 1 ELSE 2 END)
-         FROM metadata m WHERE m.status = 'ok' AND m.title IS NOT NULL
+                COUNT(*) OVER (PARTITION BY LOWER(m.title), COALESCE(c.platform, 'c64'),
+                    CASE WHEN m.provider LIKE 'own%' THEN 0 WHEN m.provider = 'shared' THEN 1 ELSE 2 END),
+                COALESCE(c.platform, 'c64')
+         FROM metadata m LEFT JOIN contents c ON c.sha1 = m.sha1 WHERE m.status = 'ok' AND m.title IS NOT NULL
          ORDER BY m.provider = 'screenscraper:name', m.sha1",
     )?;
     let rows = st.query_map([], |r| {
@@ -680,6 +685,7 @@ pub fn search_library(
             synopsis: r.get(5)?,
             provider: r.get(6)?,
             versions: r.get(7)?,
+            platform: r.get(8)?,
         })
     })?;
     let need = (nq.chars().count() * 3).div_ceil(5).max(5);
@@ -708,7 +714,7 @@ pub fn search_library(
             crate::share::PROVIDER_SHARED => 1,
             _ => 2,
         };
-        if !seen.insert((hit.title.to_lowercase(), rank)) {
+        if !seen.insert((hit.title.to_lowercase(), rank, hit.platform.clone())) {
             continue;
         }
         scored.push((score, rank, hit.title.to_lowercase(), hit));
@@ -995,7 +1001,7 @@ fn fetch_one(
     // Ohne Treffer über die Prüfsumme: hilfsweise über den Namen.
     let (lookup, provider) = match lookup {
         Lookup::NotFound if opts.name_fallback && !rom.title.is_empty() => {
-            match src.by_name(&rom.title, opts.lang) {
+            match src.by_name(&rom.title, opts.lang, rom.system) {
                 Ok(Some(g)) => (Lookup::Found(Box::new(g)), PROVIDER_NAME_MATCH),
                 Ok(None) => (Lookup::NotFound, "screenscraper"),
                 Err(e) => match e.downcast_ref::<ApiError>() {
@@ -1248,7 +1254,7 @@ mod tests {
             self.downloads += 1;
             Ok(b"\x89PNG".to_vec())
         }
-        fn by_name(&mut self, title: &str, _lang: &str) -> Result<Option<Game>> {
+        fn by_name(&mut self, title: &str, _lang: &str, _system: u32) -> Result<Option<Game>> {
             self.calls.push(format!("name:{title}"));
             Ok((title == "katakis").then(|| game("99", "Katakis")))
         }
@@ -1346,10 +1352,18 @@ mod tests {
     fn zu_kurze_namen_werden_nicht_gesucht() {
         // ScreenScraper lehnt Suchbegriffe unter 3 Zeichen ab; ohne Netz: kein Aufruf, kein Fehler.
         let mut c = screenscraper::Client::new(Default::default(), "test");
-        assert!(GameSource::by_name(&mut c, "4K", "de").unwrap().is_none());
-        assert!(GameSource::by_name(&mut c, "!7", "de").unwrap().is_none());
         assert!(
-            c.search_name("IT", "de")
+            GameSource::by_name(&mut c, "4K", "de", 66)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            GameSource::by_name(&mut c, "!7", "de", 66)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            c.search_name("IT", "de", 66)
                 .unwrap_err()
                 .to_string()
                 .contains('3')

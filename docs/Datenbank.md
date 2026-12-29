@@ -24,12 +24,13 @@ Die Datenbank ist Arbeitsspeicher der App, keine Schnittstelle: Zum Weitergeben 
   „Sicherung zurückspielen …“ eine Sicherung mit neuerer Datenbank ab.
 - Die Version des Austauschformats (`breadbin-share`, Version 1) ist davon unabhängig.
 
-## Tabellen (Version 1)
+## Tabellen (Version 2)
 
 | Tabelle | Inhalt |
 | --- | --- |
-| `sources` | Quellen: Ordner, Netzlaufwerke, Gerätesticks (`kind`, `location`, Schnellscan, `platform` als Vorgabe) |
-| `contents` | je Inhalt (Spieldatei, bei ZIP das ausgepackte Abbild) Prüfsummen, Größe, Format, Name im Abbild, technische Angabe (`detail`, deutsch gespeichert), Plattform (`platform`, Standard `c64`; vorbereitet seit 0.9.9, freigeschaltet ist nur der C64 – mit der ersten weiteren Plattform steigt die Datenbank-Version) |
+| `sources` | Quellen: Ordner, Netzlaufwerke, Gerätesticks (`kind`, `location`, Schnellscan, `platform` als Vorgabe für alles, was sich nicht selbst ausweist) |
+| `contents` | je Inhalt (Spieldatei, bei ZIP das ausgepackte Abbild) Prüfsummen, Größe, Format, Name im Abbild, technische Angabe (`detail`, deutsch gespeichert), geltende Plattform und Modell (`platform`, Standard `c64`, dazu `c16` = C16/Plus4, `vc20` = VC20 und `amiga`; `model` leer = Vorgabe, sonst `plus4`/`c16`, beim VC20 die Speicherstufe, beim Amiga `a500`, `a500plus`, `a600`, `a1000`, `a1200`, `a2000`, `a4000`, `cd32`), Rechner laut Dateikopf (`detected`) |
+| `platform_choice` | Angabe des Nutzers zu Plattform und Modell je Inhalt (leer = automatisch) |
 | `entries` | Verzeichnis eines Abbilds (Dateinamen auf der Diskette) |
 | `files` | Fundorte: Quelle, Pfad, ZIP-Mitglied, Titel/Jahr/Herausgeber aus dem Dateinamen, Ordner für Diskettenreihen |
 | `metadata` | Angaben je Inhalt: `provider` (`screenscraper`, `own`, `own:edited`, `shared`), Status, Titel, Jahr, Genres, Beschreibung DE/EN, Art (`kind`, NULL = Spiel), Gruppe (`grp`), Party, Platz, Zusatzhardware (`requires`, z. B. `upic,reu16m`, seit 0.9.10), Herkunft `history` (JSON, nur Gemeinschaftsangaben) … |
@@ -65,6 +66,14 @@ das Häkchen je Quelle (`sources.sids`) und von Hand gewählte Begleitdateien (`
 
 ---
 
+## Plattformen (Version 2)
+
+`contents.platform` und `contents.model` sind berechnet (`refresh_platforms` in `core/src/db.rs`), der Vorrang ist:
+Angabe des Nutzers (`platform_choice`) → eindeutiger Dateikopf (`detected`: Modul- und Bandabbilder) →
+Gemeinschaftsdaten → Quelle (`sources.platform`) → C64. Die Ladeadresse entscheidet nie: `$1001` haben C16 und VC20
+gemeinsam. Bekannte Plattformen stehen in `PLATFORMS`. Vor der Umstellung einer Bibliothek von Version 1 legt Breadbin
+die Kopie `<name>.vor-version-2.sqlite` daneben; Fassungen bis 0.9.10 öffnen eine umgestellte Bibliothek nicht mehr.
+
 # English
 
 Breadbin keeps the library in an SQLite file `spiele.sqlite` in the app's data folder (paths as above; the portable
@@ -80,7 +89,13 @@ replaced. A Breadbin version never opens a database with a higher version: it sh
 comes from a newer version”) and quits instead of corrupting data; “Restore backup …” refuses such backups too. The
 exchange format (`breadbin-share`, version 1) is versioned separately.
 
-**Tables (version 1):** see the table above – `sources`, `contents`, `entries`, `files`, `metadata`, `media`,
+**Platforms (version 2):** `contents.platform` (`c64`, `c16` = C16/Plus4, `vc20` = VC20, `amiga`) and `contents.model` are computed, in this
+order: the user's choice (`platform_choice`) → an unambiguous file header (`detected`: cartridge and tape images) →
+community data → source (`sources.platform`) → C64. The load address never decides (`$1001` is shared by the C16 and the
+VIC-20). Before upgrading a version 1 library Breadbin writes the copy `<name>.vor-version-2.sqlite` next to it;
+versions up to 0.9.10 no longer open an upgraded library.
+
+**Tables (version 2):** see the table above – `sources`, `contents`, `platform_choice`, `entries`, `files`, `metadata`, `media`,
 `settings`, `favorites`, `notes`, `lists`, `list_items`, `emu_game_options`, `ungrouped`, `submitted`, `proposals`,
 `launches`, `devices`. Games are keyed by the SHA-1 of the content everywhere, not by running numbers, so your own
 details, lists and ratings survive a rescan.

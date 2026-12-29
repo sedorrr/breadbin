@@ -51,6 +51,16 @@ Ultimate 64, a C64 Ultimate or a 1541 Ultimate II+ – or in an emulator such as
     taken over instead of downloaded – much faster. Such entries are marked; turn quick scan off in the
     ⋯ menu and the next scan checks them after all.</li>
   <li>Identical files in several places appear <b>once</b>, with all their locations.</li>
+  <li><b>C16 and Plus/4:</b> when adding a folder, choose under “System” which computer its games are for (later in the
+    ⋯ menu of the source). Cartridge and tape images that name their computer in the file header are sorted
+    automatically. Change single games in the details under “System”, along with the model (Plus/4 or C16). As soon as
+    your library holds more than one system, a filter for it appears above the list.</li>
+  <li><b>VIC-20:</b> choose it under “System” as well. In these folders Breadbin also reads raw cartridges without a file
+    header (<code>.crt</code>, <code>.a0</code>, <code>.60</code> …). Here the “model” is the memory expansion (5K to +35K).
+    “Automatic” goes by hints in the file name such as <code>[8k]</code>, otherwise by the load address. That is a
+    suggestion: if a game does not start, pick another size.</li>
+  <li><b>Amiga:</b> Breadbin recognises disks (ADF and ADZ) by itself, also inside ZIP archives. Several disks of one game are
+    combined when the file name gives the number, such as “(Disk 1 of 3)”.</li>
 </ul>
 
 <h3 id="h-list">The list</h3>
@@ -92,7 +102,9 @@ ScreenScraper page) in your browser.</p>
     under “Edit”. Needs BMC64 5.5.1 or later (5.5.0 often aborts larger uploads). From BMC64 5.5.4, “Insert” puts a disk
     into drive 8 without a restart (disk swap during a game), and Breadbin removes an inserted cartridge before the next
     launch. With older versions a cartridge stays in – remove it in the BMC64 menu. Screenshots need BMC64 5.6.1 or later.
-    Not possible: switching on and off from the app. BMC64 only starts what the machine it is currently running can handle (C64, C128, VIC-20 …).</li>
+    Not possible: switching on and off from the app. If BMC64 is currently
+    running as another machine (for example after a VIC-20 game), Breadbin switches back for a C64 game; this takes about
+    half a minute and only works if BMC64 starts as a C64 after power-on. “Insert” does not switch the machine.</li>
   <li><b>BMX</b> (Bare Metal X: bare-metal VICE on the Raspberry Pi 4, 400, 5 and 500) – tested by the BMX
     developer. Turn on the <b>“Remote API”</b> in the BMX menu; if you set a password there, enter it
     in the password field under “Edit”. “Search network” finds BMX (also via UDP broadcast). BMX only allows files in the
@@ -158,12 +170,14 @@ ScreenScraper page) in your browser.</p>
     title screen or in-game picture (320 × 200, without border) – for example for the community data.
     “In-game” takes the next free one of the four in-game slots (if all are full, slot 4 is replaced). The same button
     sits next to every picture slot in “Enter details yourself”.
-    If a game on the Ultimate has set its own colour palette, Breadbin reads it too; the game pauses for a moment, and the
-    command interface must be enabled on the device (otherwise standard colours).
+    If a game on the Ultimate has set its own colour palette, Breadbin uses it. Ultimate 64 and Elite I/II
+    with firmware 3.16 or later send it along with the picture, also for the live picture of the remote control. With older
+    firmware and on the C64 Ultimate the game pauses for a moment for the screenshot, and the command interface must be
+    enabled on the device (otherwise standard colours).
     The Ultimate briefly sends its picture as a video stream; other receivers (such as a jukebox) lose it
-    meanwhile. <b>Network cable required:</b> the Ultimate sends the video stream over Ethernet only; a device that is
-    only on Wi-Fi delivers no picture. If it uses both cable and Wi-Fi, enter the
-    address of the cable connection for this device. If there is still no picture, a firewall may be blocking the UDP
+    meanwhile. <b>Ethernet required:</b> the Ultimate sends the video stream over Ethernet only; a device that is
+    only on Wi-Fi delivers no picture. If it uses both Ethernet and Wi-Fi, enter the
+    address of the Ethernet port for this device. If there is still no picture, a firewall may be blocking the UDP
     packets. BMX delivers its picture through the Remote API (Wi-Fi works too); Breadbin crops the border there using the
     usual VICE dimensions (untested).</li>
   <li><b>Automatic title picture</b> (⚙ Settings, off by default): after “Launch” the app waits the set time
@@ -175,21 +189,51 @@ ScreenScraper page) in your browser.</p>
 <h3 id="h-emu">Launch in an emulator</h3>
 <ul>
   <li>Without an Ultimate – or in addition – Breadbin starts games in an <b>emulator on your computer</b>, for
-    example <b>VICE</b> (free: <code>vice-emu.sourceforge.io</code>) or <b>Denise</b> (free:
-    <code>deniseemu.sourceforge.io</code>). In ⚙ Settings under “Emulators”,
+    example <b>VICE</b> (free: <code>vice-emu.sourceforge.io</code>), <b>Denise</b> (free:
+    <code>deniseemu.sourceforge.io</code>) or <b>C64EMUL8R</b> (name your own price:
+    <code>polytricity.itch.io/c64emul8r</code>). In ⚙ Settings under “Emulators”,
     <b>“Find emulators”</b> looks in the usual places: the search path and program folders, on Windows also Downloads,
     Desktop, Documents and the root of every drive (e.g. <code>D:\GTK3VICE-3.9-win64</code> or
     <code>C:\Emulators\WinVICE-3.1-x64</code>), on Linux also Flatpak and Snap. If an emulator is somewhere else, use “Add emulator” and “Choose …” to pick the <code>x64sc</code> program with “Choose …”
     (on a Mac <code>x64sc.app</code> works too), for Denise the <code>Denise</code> program or <code>Denise.app</code>.</li>
+  <li><b>C64EMUL8R</b> also imitates parts of the C64 Ultimate (REU, turbo, command interface, Ultimate Audio), but does not
+    run every Ultimate game. It needs the C64 ROMs, which it takes from a VICE installation. Unlike VICE it has a single
+    window: “Launch” replaces the running game. <b>“Insert”</b> swaps the disk without a restart; if a game then reports a
+    disk error, try once more. D71, D81 and screenshots from Breadbin do not work with it. Tested with version 0.4.44 on
+    a Mac.</li>
   <li><b>Several emulators</b> (up to eight) are possible, each with its own command line; ✕ removes one. Each
     appears as its own entry in the device selection in the details, e.g. “x64sc (emulator)” and “denise (emulator)” –
     you pick one just like a device.
     <b>“Launch”</b> opens a new emulator window with the game. This works with PRG, P00, T64, TAP, CRT, D64, D71,
     D81 and G64 – also from ZIP archives, network drives and an Ultimate's stick.</li>
+  <li><b>C16 and Plus/4</b> games launch in VICE: Breadbin uses the program <code>xplus4</code> next to the
+    configured <code>x64sc</code>, as a Plus/4 unless told otherwise. If a game does not run or shows garbage, try the
+    model “C16” in the details. On macOS the system asks once whether to open <code>xplus4</code> when it starts for the
+    first time. On the Ultimate, TeensyROM and BMX Breadbin only launches C64 games.</li>
+  <li><b>C16 and Plus/4 on BMC64:</b> Breadbin creates the BMC64 profile “Breadbin Plus4” and restarts BMC64 with it once,
+    which takes half a minute to a minute. After switching off and on, or when you launch a C64 game, your own settings apply again. The ROMs must be in the
+    <code>PLUS4</code> folder on the card (<code>kernal</code>, <code>basic</code>, <code>3plus1lo</code>,
+    <code>3plus1hi</code>, <code>d1541II</code>; <code>dos1571</code> for D71, <code>dos1581</code> for D81), otherwise
+    Breadbin does not switch. If a game stops at <code>READY.</code> after loading, type
+    <code>RUN</code> and press Return. Cartridges launch only in VICE.</li>
+  <li><b>VIC-20</b> games run in VICE with the program <code>xvic</code> next to <code>x64sc</code>, with the right memory
+    expansion. If a cartridge consists of two files (such as <code>[6000]</code> and <code>[A000]</code>) in the same folder,
+    Breadbin plugs in both. If a program loads further files from the same folder or ZIP, they all go onto one disk
+    together. For NTSC games enter <code>-ntsc</code> in the emulator options of the game.</li>
+  <li><b>VIC-20 on BMC64:</b> Breadbin launches programs, tapes, disks and cartridges there. It creates the BMC64
+    profile “Breadbin VC20” and restarts BMC64 with it once, which takes half a minute to a minute. Your own BMC64
+    settings stay unchanged and apply again after switching off and on or when you
+    launch a C64 game. The ROMs must be in the <code>VIC20</code> folder
+    on the card (<code>basic</code>, <code>kernal</code>, <code>chargen</code>), otherwise Breadbin does not switch.</li>
+  <li><b>Amiga games</b> run in Amiberry, WinUAE, FS-UAE or vAmiga. Unless told otherwise Breadbin uses an Amiga 500, or an
+    Amiga 1200 if the file name says “AGA”; you can change the model per game in the details. The emulator needs a
+    <b>Kickstart ROM</b>, either set in the emulator itself or taken from the “Kickstart folder” in Settings. Breadbin does
+    not include any ROMs. All disks of a game are ready to swap in the emulator. vAmiga only gets the first disk and uses
+    its own model and Kickstart.</li>
   <li>Breadbin puts a <b>copy</b> into its data folder for this (subfolder <code>emulator</code>). If a game saves to
     its disk, the save ends up in that copy and is still there next time; the original stays untouched.</li>
   <li><b>Several disks:</b> if the game belongs to a disk set, VICE gets all sides as a flip list. Insert the next
-    disk in VICE via the “Fliplist” menu (usually Alt+N; in the SDL version via the menu with F12). Other emulators
+    disk in VICE via the “Fliplist” menu (usually Alt+N; in the SDL version via the menu with F12). With C64EMUL8R, use “Insert”. Other emulators
     only get the launched disk; the others are in the <code>emulator</code> subfolder and can be inserted from there
     via the emulator's drive menu.</li>
   <li><b>Remote control of VICE:</b> with VICE, <b>“Insert”</b> in the details works too (swaps the disk in drive 8
@@ -199,15 +243,15 @@ ScreenScraper page) in your browser.</p>
     VICE runs – VICE 3.9 otherwise quits when the connection drops. On Windows VICE may therefore quit if you close
     Breadbin before VICE.</li>
   <li><b>Other emulators:</b> “Command line” says how the program is called; <code>{file}</code> is the game file.
-    The default <code>-autostart {file}</code> suits VICE; with Denise selected, Breadbin uses just <code>{file}</code>
+    The default <code>-autostart {file}</code> suits VICE and C64EMUL8R; with Denise selected, Breadbin uses just <code>{file}</code>
     on its own (Denise starts files passed to it by itself). Denise options are e.g. <code>-sid-8580</code>,
     <code>-vic-6567R8</code> (NTSC) or <code>-reu 512</code>.</li>
   <li><b>Options for a single game:</b> with the emulator selected in the details, “Options for this game” appears below,
     e.g. <code>-ntsc</code> for an NTSC game or <code>-reu</code> for a RAM expansion. They apply to all versions of the
-    game, separately for each kind of emulator (VICE, Denise …), and come before the general options from the settings. Clearing the field removes them.</li>
+    game, separately for each kind of emulator (VICE, Denise, C64EMUL8R …), and come before the general options from the settings. Clearing the field removes them.</li>
   <li><b>Games with a REU image:</b> some games need a RAM expansion (REU) that already holds data when they start,
     e.g. Myst 64REU. If a <code>.reu</code> file with the same name lies next to the game file (<code>myst.prg</code> +
-    <code>myst.reu</code>), Breadbin loads it in VICE and Denise by itself (REU size to match the file, at most 16 MB).
+    <code>myst.reu</code>), Breadbin loads it in VICE, Denise and C64EMUL8R by itself (REU size to match the file, at most 16 MB).
     Other emulators do not get it.</li>
 </ul>
 
@@ -417,7 +461,8 @@ device's launch folder. Passwords are kept in the system keychain, never in the 
 <p><b>Backup:</b> “About Breadbin” → “Back up library …” saves the database (sources, devices, your own details,
 lists, notes, settings), the SID music with its favourites and all pictures as one ZIP file. “Restore backup …” replaces the current library with it –
 for example on a new computer; the previous database stays in the data folder as
-<code>spiele.vor-wiederherstellung.sqlite</code>. Passwords are not included, they live in the keychain.</p>
+<code>spiele.vor-wiederherstellung.sqlite</code>. If devices are already set up on this computer, they stay as long as
+“Keep this computer's devices” is ticked (the default); if unticked, the device list comes from the backup. Passwords are not included, they live in the keychain.</p>
 <p><b>Portable (Windows):</b> unpack the ZIP version “…-portable.zip”, for example onto a USB stick. Next to
 <code>Breadbin.exe</code> there is the folder <code>BreadbinData</code>; as long as it exists, the database, pictures,
 settings and the user interface's data stay in it and nothing is installed on the PC. If the stick gets a different

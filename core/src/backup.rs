@@ -222,7 +222,9 @@ fn move_db(from: &Path, to: &Path) -> Result<()> {
 ///
 /// Fehlt die SID-Datei in der Sicherung (vor 0.9.10), bleiben SID-Favoriten, Songlängen und STIL erhalten; die
 /// eingelesenen SIDs fallen weg, weil ihre Quellen-Nummern nicht zur alten Datenbank passen müssen.
-pub fn swap_in(db_path: &Path, staged: &Path) -> Result<Connection> {
+///
+/// Mit `keep_devices` bleibt die Geräteliste der bisherigen Bibliothek statt der aus der Sicherung.
+pub fn swap_in(db_path: &Path, staged: &Path, keep_devices: bool) -> Result<Connection> {
     let keep = db_path.with_extension("vor-wiederherstellung.sqlite");
     let sid = crate::sid::db_path_for;
     let had_sid = sid(db_path).exists();
@@ -244,6 +246,10 @@ pub fn swap_in(db_path: &Path, staged: &Path) -> Result<Connection> {
         let conn = crate::db::open(db_path)?;
         if !has_sids {
             conn.execute_batch("DELETE FROM sid.sid_files; DELETE FROM sid.sids;")?;
+        }
+        if keep_devices {
+            let mine = crate::launch::list_devices(&Connection::open(&keep)?)?;
+            crate::launch::keep_devices(&conn, &mine)?;
         }
         Ok(conn)
     })();
@@ -360,7 +366,7 @@ mod tests {
         drop(mit_sid(&live, "bisher"));
         let staged = live.with_extension("wiederherstellung.sqlite");
         unpack_db(&zip, &staged).unwrap();
-        let conn = swap_in(&live, &staged).unwrap();
+        let conn = swap_in(&live, &staged, false).unwrap();
         assert_eq!(
             eine(&conn, "SELECT group_concat(title) FROM sid.sids"),
             "gesichert"
@@ -387,7 +393,7 @@ mod tests {
         let staged = live.with_extension("wiederherstellung.sqlite");
         drop(crate::db::open(&staged).unwrap());
         remove_db(&crate::sid::db_path_for(&staged));
-        let conn = swap_in(&live, &staged).unwrap();
+        let conn = swap_in(&live, &staged, false).unwrap();
         assert_eq!(
             eine(&conn, "SELECT CAST(COUNT(*) AS TEXT) FROM sid.sids"),
             "0"
@@ -414,13 +420,98 @@ mod tests {
         ));
         // Ausgepackte Datei fehlt …
         let staged = live.with_extension("wiederherstellung.sqlite");
-        assert!(swap_in(&live, &staged).is_err());
+        assert!(swap_in(&live, &staged, false).is_err());
         // … oder ist keine Datenbank.
         std::fs::write(&staged, vec![b'x'; 8192]).unwrap();
-        assert!(swap_in(&live, &staged).is_err());
+        assert!(swap_in(&live, &staged, false).is_err());
         let conn = crate::db::open(&live).unwrap();
         assert_eq!(crate::db::lists(&conn).unwrap()[0].name, "Partyspiele");
         assert_eq!(eine(&conn, "SELECT title FROM sid.sids"), "bisher");
         assert_eq!(eine(&conn, "SELECT md5 FROM sid.sid_favorites"), "bisher");
+    }
+
+    /// Gerät mit fester Nummer eintragen.
+    fn geraet(conn: &Connection, id: i64, name: &str, host: &str, unique_id: &str) {
+        conn.execute(
+            "INSERT INTO devices(id, name, host, product, upload_dir, wifi_mac, unique_id)
+             VALUES(?, ?, ?, 'U64', '/USB0/Breadbin', 'AA', ?)",
+            rusqlite::params![id, name, host, unique_id],
+        )
+        .unwrap();
+    }
+
+    /// Sicherung mit drei Geräten (1 und 2 auch hier, 3 nur dort) samt Quelle, Auftrag und Journal; hier dazu ein
+    /// eigenes Gerät, dessen Nummer in der Sicherung einem anderen gehört.
+    fn mit_geraeten(d: &Path, keep_devices: bool) -> Connection {
+        let live = d.join("spiele.sqlite");
+        let hier = crate::db::open(&live).unwrap();
+        geraet(&hier, 1, "Nur hier", "192.0.2.9", "");
+        geraet(&hier, 5, "Elite hier", "192.0.2.77", "KENNUNG");
+        geraet(&hier, 6, "Pi hier", "192.0.2.2", "");
+        drop(hier);
+        let staged = live.with_extension("wiederherstellung.sqlite");
+        let dort = crate::db::open(&staged).unwrap();
+        geraet(&dort, 1, "Elite dort", "192.0.2.1", "KENNUNG");
+        geraet(&dort, 2, "Pi dort", "192.0.2.2", "");
+        geraet(&dort, 3, "Nur dort", "192.0.2.3", "");
+        dort.execute_batch(
+            "INSERT INTO sources(kind, label, location) VALUES('ultimate', 'Stick', 'ftp://192.0.2.1/USB0/Spiele');
+             INSERT INTO plugin_jobs(plugin, action, device_id) VALUES('p', 'a', 1), ('p', 'b', 3), ('p', 'c', 8);",
+        )
+        .unwrap();
+        drop(dort);
+        swap_in(&live, &staged, keep_devices).unwrap()
+    }
+
+    const GERAETE: &str = "SELECT group_concat(id || ' ' || name || ' ' || host, ', ') FROM (SELECT * FROM devices ORDER BY id)";
+
+    #[test]
+    fn geraete_kommen_aus_der_sicherung() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = mit_geraeten(dir.path(), false);
+        assert_eq!(
+            eine(&conn, GERAETE),
+            "1 Elite dort 192.0.2.1, 2 Pi dort 192.0.2.2, 3 Nur dort 192.0.2.3"
+        );
+    }
+
+    #[test]
+    fn geraete_dieses_rechners_behalten() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = mit_geraeten(dir.path(), true);
+        // Bekannte Geräte tragen die Nummern der Sicherung, das eigene eine dort nie benutzte.
+        assert_eq!(
+            eine(&conn, GERAETE),
+            "1 Elite hier 192.0.2.77, 2 Pi hier 192.0.2.2, 9 Nur hier 192.0.2.9"
+        );
+        assert_eq!(
+            eine(
+                &conn,
+                "SELECT unique_id || wifi_mac FROM devices WHERE id = 1"
+            ),
+            "KENNUNGAA"
+        );
+        // Die Quelle auf dem umgezogenen Gerät folgt der Adresse.
+        assert_eq!(
+            eine(&conn, "SELECT location FROM sources"),
+            "ftp://192.0.2.77/USB0/Spiele"
+        );
+    }
+
+    #[test]
+    fn geraete_mit_getauschten_adressen() {
+        let dir = tempfile::tempdir().unwrap();
+        let live = dir.path().join("spiele.sqlite");
+        let hier = crate::db::open(&live).unwrap();
+        geraet(&hier, 1, "A", "192.0.2.2", "KA");
+        geraet(&hier, 2, "B", "192.0.2.1", "KB");
+        drop(hier);
+        let staged = live.with_extension("wiederherstellung.sqlite");
+        let dort = crate::db::open(&staged).unwrap();
+        geraet(&dort, 1, "A", "192.0.2.1", "KA");
+        geraet(&dort, 2, "B", "192.0.2.2", "KB");
+        drop(dort);
+        let conn = swap_in(&live, &staged, true).unwrap();
+        assert_eq!(eine(&conn, GERAETE), "1 A 192.0.2.2, 2 B 192.0.2.1");
     }
 }

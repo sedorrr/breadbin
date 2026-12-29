@@ -2,7 +2,42 @@
 
 English first, German below each version. / Englisch zuerst, Deutsch jeweils darunter.
 
-## 0.9.10
+## 0.10.0 (2026-12-29)
+
+- C16/Plus4, VIC-20 and Amiga next to the C64: choose the system when adding a folder (Amiga disks are recognised), filter
+  “All systems”, badge in the list, system and model per game in the details. The C64 stays the default. / C16/Plus4, VC20
+  und Amiga neben dem C64: System beim Hinzufügen eines Ordners wählen (Amiga-Disketten werden erkannt), Filter „Alle
+  Systeme“, Schild in der Liste, System und Modell je Spiel in den Details. Der C64 bleibt die Vorgabe.
+- Launching: C16/Plus4 and VIC-20 in VICE (`xplus4`, `xvic`) or on a BMC64; Amiga in Amiberry, WinUAE, FS-UAE or vAmiga with
+  your own Kickstart ROMs. / Starten: C16/Plus4 und VC20 in VICE (`xplus4`, `xvic`) oder auf einem BMC64; Amiga in Amiberry,
+  WinUAE, FS-UAE oder vAmiga mit eigenen Kickstart-ROMs.
+- BMC64 switches from the C64 to the Plus/4 or VIC-20 for a game (about half a minute, up to a minute for the next one) and
+  switches back for a C64 game. The ROMs of these systems must be on the card, Plus/4 cartridges launch only in VICE. /
+  BMC64 schaltet für ein Spiel vom C64 auf Plus/4 oder VC20 um (etwa eine halbe Minute, beim nächsten Spiel bis zu einer
+  Minute) und für ein C64-Spiel wieder zurück. Die ROMs dieser Systeme müssen auf der Karte liegen,
+  Plus/4-Module starten nur in VICE.
+- Community data per system: Settings choose which systems are loaded (default: C64 only). Entries for the new systems are
+  not submitted yet, exchange files work. / Gemeinschaftsdaten je System: Die Einstellungen legen fest, für welche Systeme
+  geladen wird (Vorgabe: nur C64). Einträge der neuen Systeme werden noch nicht eingesandt, Austauschdateien gehen.
+- C64EMUL8R as a further emulator: all formats except D71/D81, REU images, “Insert” without a restart. / C64EMUL8R als
+  weiterer Emulator: alle Formate außer D71/D81, REU-Abbilder, „Einlegen“ ohne Neustart.
+- Ultimate 64 and Elite I/II with firmware 3.16 or later: screenshots and the live picture use a game's own colours without
+  pausing it. Older firmware and the C64 Ultimate work as before. / Ultimate 64 und Elite I/II ab Firmware 3.16:
+  Bildschirmfotos und Livebild zeigen die eigenen Farben eines Spiels, ohne es anzuhalten. Ältere Firmware und der C64
+  Ultimate arbeiten wie bisher.
+- The library is converted once when first opened (a copy is kept next to it); 0.9.10 and older cannot open it
+  afterwards. / Die Bibliothek wird beim ersten Öffnen einmal umgestellt (eine Kopie bleibt daneben liegen); 0.9.10 und
+  älter öffnen sie danach nicht mehr.
+- Large libraries: building the list no longer writes hundreds of megabytes of temporary data to the disk and is faster;
+  searches with tens of thousands of hits no longer fail. / Große Bibliotheken: Der Aufbau der Liste schreibt nicht mehr
+  mehrere hundert Megabyte Zwischendaten auf die Platte und ist schneller; Suchen mit Zehntausenden Treffern brechen nicht
+  mehr ab.
+- Restoring a backup: choose whether to keep this computer's devices or take the device list from the backup. / Sicherung
+  zurückspielen: Du wählst, ob die Geräte dieses Rechners bleiben oder die Geräteliste aus der Sicherung kommt.
+- Tidier filter row; the web link no longer covers the number in the English sidebar. / Ruhigere Filterzeile; der
+  Web-Link verdeckt in der englischen Seitenleiste die Zahl nicht mehr.
+
+## 0.9.10 (2026-12-23)
 
 - SID music (optional, local only): sources can read SID files too – “＋” asks whether a folder holds games, SID music
   or both, existing sources switch in their ⋯ menu. Own view “SID music” with search (also in STIL comments), sorting,
@@ -25,9 +60,9 @@ English first, German below each version. / Englisch zuerst, Deutsch jeweils dar
 - Screenshots from the Ultimate use the colours of games with a palette of their own (read from the device through the
   command interface; the game pauses for a moment). / Bildschirmfotos vom Ultimate zeigen Spiele mit eigener
   Farbpalette in deren Farben (über das Command Interface vom Gerät gelesen; das Spiel hält dafür kurz an).
-- Screenshots and live picture from the Ultimate no longer need a firewall exception on Windows (enter the device's cable
-  address). / Bildschirmfotos und Livebild vom Ultimate brauchen unter Windows keine Firewall-Freigabe mehr (beim Gerät
-  die Adresse des Kabelanschlusses eintragen).
+- Screenshots and live picture from the Ultimate no longer need a firewall exception on Windows (enter the address of the
+  device's Ethernet port). / Bildschirmfotos und Livebild vom Ultimate brauchen unter Windows keine Firewall-Freigabe mehr (beim Gerät
+  die Adresse des Ethernetports eintragen).
 
 ## 0.9.9 (2026-12-18)
 

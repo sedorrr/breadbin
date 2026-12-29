@@ -13,6 +13,8 @@
 //! Geräts kopiert (immer derselbe Dateiname je Spiel, damit sich nichts ansammelt).
 //! Jeder Start setzt den C64 zurück.
 
+mod plus4;
+
 use crate::tr;
 use anyhow::{Context, Result, anyhow, bail};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -262,6 +264,72 @@ pub fn remove_device(conn: &Connection, id: i64) -> Result<()> {
     Ok(())
 }
 
+/// Nach dem Zurückspielen einer Sicherung: ersetzt deren Geräteliste durch `mine`, die Geräte dieses Rechners.
+///
+/// Automatische Läufe, Plugin-Einstellungen und das Journal verweisen auf Gerätenummern. Ein Gerät, das auch in der
+/// Sicherung steht, bekommt deshalb deren Nummer; alle anderen bekommen eine dort nie benutzte, damit kein Verweis
+/// auf ein falsches Gerät zeigt.
+pub fn keep_devices(conn: &Connection, mine: &[Device]) -> Result<()> {
+    let theirs = list_devices(conn)?;
+    let mut free: i64 = conn.query_row(
+        "SELECT 1 + MAX((SELECT COALESCE(MAX(id), 0) FROM devices),
+                        (SELECT COALESCE(MAX(device_id), 0) FROM plugin_jobs),
+                        (SELECT COALESCE(MAX(device), 0) FROM plan_ops))",
+        [],
+        |r| r.get(0),
+    )?;
+    let same_kind = |a: &Device, b: &Device| remote::kind_of(&a.kind) == remote::kind_of(&b.kind);
+    let mut matched: Vec<Option<&Device>> = vec![None; mine.len()];
+    // Zuerst über die Kennung (gilt auch nach einem Adresswechsel), dann über die Adresse.
+    for by_id in [true, false] {
+        for (i, m) in mine.iter().enumerate() {
+            if matched[i].is_some() {
+                continue;
+            }
+            matched[i] = theirs.iter().find(|t| {
+                let known = !m.unique_id.is_empty() && !t.unique_id.is_empty();
+                same_kind(m, t)
+                    && !matched.iter().flatten().any(|x| x.id == t.id)
+                    && if by_id {
+                        known && m.unique_id == t.unique_id
+                    } else {
+                        m.host.trim() == t.host.trim() && !(known && m.unique_id != t.unique_id)
+                    }
+            });
+        }
+    }
+    for t in &theirs {
+        if !matched.iter().flatten().any(|x| x.id == t.id) {
+            remove_device(conn, t.id)?;
+        }
+    }
+    // Hat das Gerät hier eine andere Adresse, ziehen seine Quellen mit um. Ist die Adresse in der Sicherung noch von
+    // einem anderen Gerät oder einer anderen Quelle belegt, bleiben sie stehen („Neu suchen“ hilft dann).
+    for (m, t) in mine.iter().zip(&matched) {
+        if let Some(t) = t.filter(|t| t.host.trim() != m.host.trim()) {
+            let _ = move_device(conn, t, &m.host);
+        }
+    }
+    let tx = conn.unchecked_transaction()?;
+    tx.execute("DELETE FROM devices", [])?;
+    for (m, t) in mine.iter().zip(&matched) {
+        let id = t.map_or_else(
+            || {
+                free += 1;
+                free - 1
+            },
+            |t| t.id,
+        );
+        tx.execute(
+            "INSERT INTO devices(id, name, host, product, upload_dir, wifi_mac, kind, unique_id, mac)
+             VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            params![id, m.name, m.host, m.product, m.upload_dir, m.wifi_mac, m.kind, m.unique_id, m.mac],
+        )?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 // ---------------------------------------------------------------- REST
 
 pub struct Rest {
@@ -427,10 +495,14 @@ impl Rest {
             .map(|_| ())
     }
 
-    /// Videostrom (VIC) an `target` („ip:port“) schicken lassen.
-    pub fn video_start(&self, target: &str) -> Result<()> {
-        self.call("PUT", "streams/video:start", &[("ip", target)])
-            .map(|_| ())
+    /// Videostrom (VIC) an `target` („ip:port“) schicken lassen, mit `palette` samt Palettenpaketen
+    /// (nur wenn [`has_palette_stream`]).
+    pub fn video_start(&self, target: &str, palette: bool) -> Result<()> {
+        let mut q = vec![("ip", target)];
+        if palette {
+            q.push(("palette", "1"));
+        }
+        self.call("PUT", "streams/video:start", &q).map(|_| ())
     }
 
     pub fn video_stop(&self) -> Result<()> {
@@ -629,15 +701,27 @@ pub fn is_cartridge_ultimate(product: &str) -> bool {
     p.contains("1541") || (p.contains("ultimate ii") && !p.contains("64"))
 }
 
+/// Zahlen einer Firmware-Angabe („3.15a“ → 3, 15).
+fn version_numbers(firmware: &str) -> Vec<u32> {
+    firmware
+        .split(|c: char| !c.is_ascii_digit())
+        .filter_map(|p| p.parse().ok())
+        .collect()
+}
+
+/// Schickt das Gerät auf Wunsch seine Palette im Videostrom mit? Ultimate 64 und Elite I/II ab Firmware 3.16;
+/// der C64 Ultimate zählt eigene Nummern und gehört nicht dazu.
+pub fn has_palette_stream(product: &str, firmware: &str) -> bool {
+    let p = product.to_ascii_lowercase().replace('-', " ");
+    p.contains("ultimate 64")
+        && matches!(version_numbers(firmware)[..], [major, minor, ..] if (major, minor) >= (3, 16))
+}
+
 /// Hinweise zu einem Gerät aus Typ, Firmware und KERNAL: was damit nicht geht.
 pub fn device_hints(product: &str, firmware: &str, kernal: &str) -> Vec<String> {
     let mut out = Vec::new();
-    let nums: Vec<u32> = firmware
-        .split(|c: char| !c.is_ascii_digit())
-        .filter_map(|p| p.parse().ok())
-        .collect();
     // Ultimate 64 und 1541 Ultimate II+ zählen ab 3.x; der C64 Ultimate hat eigene Nummern (1.x).
-    if let [major, minor, ..] = nums[..]
+    if let [major, minor, ..] = version_numbers(firmware)[..]
         && major >= 3
         && (major, minor) < (3, 11)
     {
@@ -1058,6 +1142,12 @@ pub fn copy_to_device(
     let mut report = CopyReport::default();
     for sha1 in sha1s {
         let d = db::details(conn, sha1)?;
+        if !plus4::handles(&d, dev)
+            && let Err(e) = check_platform(db::platform(&d.row.platform), dev)
+        {
+            report.failed.push(format!("{}: {e}", d.row.title));
+            continue;
+        }
         let on_device = d.locations.iter().find(|l| {
             l.source_kind == "ultimate"
                 && ftp::split_location(&l.source_location)
@@ -1291,6 +1381,28 @@ pub fn stop_game(dev: &Device, password: &str) -> Result<()> {
     rest.run_prg_data(&EMPTY_PRG)
 }
 
+/// Kann dieses Gerät Spiele dieser Plattform starten? Bisher sind alle Geräte reine C64-Ziele.
+/// Ausnahme: BMC64 im VIC20-Modus startet auch VC20-Spiele (siehe [`launch_bmc64`]).
+fn check_platform(platform: &db::Platform, dev: &Device) -> Result<()> {
+    if platform.id == db::DEFAULT_PLATFORM || (platform.id == "vc20" && dev.is_bmc64()) {
+        return Ok(());
+    }
+    let kind = if dev.is_bmc64() {
+        "BMC64"
+    } else if dev.is_teensyrom() {
+        "TeensyROM"
+    } else if dev.is_bmx() {
+        "BMX"
+    } else {
+        "Ultimate"
+    };
+    bail!(tr!(
+        "Das ist ein Spiel für {}. Breadbin startet auf dem {kind} nur C64-Spiele – bitte im Emulator (VICE) starten.",
+        "This is a {} game. Breadbin only launches C64 games on the {kind} – please run it in the emulator (VICE).",
+        platform.name
+    ))
+}
+
 pub fn launch(
     conn: &Connection,
     sha1: &str,
@@ -1300,8 +1412,20 @@ pub fn launch(
     insert_only: bool,
 ) -> Result<LaunchResult> {
     let d = db::details(conn, sha1)?;
+    if plus4::handles(&d, dev) {
+        return plus4::launch(&d, sha1, dev, device_password, password_for, insert_only);
+    }
+    check_platform(db::platform(&d.row.platform), dev)?;
     if dev.is_bmc64() {
-        return launch_bmc64(&d, sha1, dev, device_password, password_for, insert_only);
+        return launch_bmc64(
+            conn,
+            &d,
+            sha1,
+            dev,
+            device_password,
+            password_for,
+            insert_only,
+        );
     }
     if dev.is_teensyrom() {
         return launch_teensyrom(&d, sha1, dev, password_for, insert_only);
@@ -1593,11 +1717,19 @@ fn restore_reu_settings(conn: &Connection, rest: &Rest, host: &str) {
     }
 }
 
+/// Passt die laufende BMC64-Maschine nicht zum Spiel? Für den Start eines VC20-Spiels schaltet Breadbin selbst um
+/// ([`Bmc64::start_vic20`]), für ein C64-Spiel zurück ([`Bmc64::back_to_c64`]). Beim Einlegen einer Diskette startet
+/// nichts neu, dafür muss sie schon stimmen.
+fn wrong_machine(vc20: bool, runs_as_vic20: bool, insert_only: bool) -> bool {
+    vc20 != runs_as_vic20 && insert_only
+}
+
 /// Start auf BMC64: Datei in den Startordner hochladen (falls sie nicht schon auf dem Gerät liegt)
 /// und per Autostart starten. BMC64 startet PRG, P00, T64, TAP, CRT und Disk-Abbilder selbst.
 /// `insert_only` legt ein Disk-Abbild in Laufwerk 8 ein, ohne Neustart (ab BMC64 5.5.4). Vor dem Start
 /// von etwas anderem als einem Modul zieht Breadbin ein steckendes Modul ab (ebenfalls ab 5.5.4).
 fn launch_bmc64(
+    conn: &Connection,
     d: &db::Details,
     sha1: &str,
     dev: &Device,
@@ -1622,8 +1754,32 @@ fn launch_bmc64(
         )),
     };
     let client = Bmc64::new(&dev.host, password);
-    let st = client.status()?;
-    if !st.run.is_empty() && !st.run.contains(&ext) {
+    let mut st = client.status()?;
+    let vc20 = d.row.platform == "vc20";
+    let as_vic20 = st.machine.eq_ignore_ascii_case("VIC20");
+    if wrong_machine(vc20, as_vic20, insert_only) {
+        bail!(tr!(
+            "BMC64 läuft gerade als {}, dieses Spiel ist für {}. Einlegen wechselt die Maschine nicht – bitte „Starten“ nehmen.",
+            "BMC64 is currently running as {}, but this game is for {}. Inserting does not switch the machine – please use “Launch”.",
+            st.machine,
+            db::platform(&d.row.platform).name
+        ));
+    }
+    if vc20 && !as_vic20 {
+        client.check_vic20_roms()?;
+    }
+    let before = st.machine.clone();
+    if !vc20 && !insert_only {
+        st = client.back_to_c64(st)?;
+    }
+    let switched = st.machine != before;
+    // Die Endungen gelten für die laufende Maschine; vor einem Wechsel zum VC20 sagen sie nichts aus.
+    // VC20-Module startet Breadbin auf einem eigenen Weg.
+    if (!vc20 || as_vic20)
+        && !(vc20 && ext == "crt")
+        && !st.run.is_empty()
+        && !st.run.contains(&ext)
+    {
         bail!(tr!(
             "BMC64 läuft gerade als {} und kann {format} nicht starten.",
             "BMC64 is currently running as {} and cannot launch {format}.",
@@ -1638,6 +1794,11 @@ fn launch_bmc64(
         ));
     }
 
+    // Für VC20-Spiele schaltet Breadbin auch von einem laufenden Plus/4 um.
+    if !vc20 {
+        plus4::check_c64_game(&st)?;
+    }
+
     // Liegt die Datei schon unverändert auf diesem Gerät?
     let on_device = d.locations.iter().find_map(|l| {
         let (host, root) = ftp::split_location(&l.source_location)?;
@@ -1647,23 +1808,60 @@ fn launch_bmc64(
             && l.member.is_empty())
         .then(|| format!("{}/{}", root.trim_end_matches('/'), l.path))
     });
+    let upload_dir = format!("/{}", dev.upload_dir.trim().trim_matches('/'));
+    let folder_ready = || {
+        make_dirs(
+            &mut Remote::Bmc64(Bmc64::new(&dev.host, password)),
+            &upload_dir,
+        )
+        .map_err(|e| {
+            e.context(tr!(
+                "Startordner in den Geräte-Einstellungen prüfen",
+                "Check the launch folder in the device settings"
+            ))
+        })
+    };
+    if vc20 && matches!(format, "CRT" | "PRG") {
+        let data = read_content(conn, sha1, password_for)?;
+        let module = if crate::vc20::is_crt(&data) {
+            Some(crate::vc20::crt_module(&data)?)
+        } else {
+            crate::vc20::module(conn, d, &data, &|s| read_content(conn, s, password_for))?
+        };
+        if let Some(module) = module {
+            folder_ready()?;
+            return start_vic20_module(&client, d, &upload_dir, &data, &module);
+        }
+    }
+    let mut memory = None;
     let (device_path, copied) = match on_device {
-        Some(p) => (p, false),
-        None => {
+        Some(p) if !vc20 => (p, false),
+        _ => {
             let loc = pick_source(&d.locations).context(tr!(
                 "Für diesen Eintrag ist kein Speicherort bekannt",
                 "No storage location is known for this entry"
             ))?;
-            let data = read_location(loc, password_for)?;
-            let upload_dir = format!("/{}", dev.upload_dir.trim().trim_matches('/'));
-            let mut r = Remote::Bmc64(Bmc64::new(&dev.host, password));
-            make_dirs(&mut r, &upload_dir).map_err(|e| {
-                e.context(tr!(
-                    "Startordner in den Geräte-Einstellungen prüfen",
-                    "Check the launch folder in the device settings"
-                ))
-            })?;
-            let name = device_file_name(&d.row.title, sha1, &ext);
+            let mut data = read_location(loc, password_for)?;
+            let mut file_ext = ext.as_str();
+            if vc20 {
+                memory = Some(crate::vc20::start_memory(d, &data));
+                match crate::vc20::prepare(d, &data, password_for) {
+                    Some(crate::vc20::Prepared::Prg(p)) => data = p,
+                    Some(crate::vc20::Prepared::Disk(p)) => {
+                        data = p;
+                        file_ext = "d64";
+                    }
+                    None => {}
+                }
+                if format == "PRG" && file_ext != "d64" {
+                    data = crate::vc20::for_basic_start(&data).context(tr!(
+                        "Dieses Programm lädt nicht an den BASIC-Anfang; so etwas startet BMC64 nicht von selbst. Bitte in VICE starten.",
+                        "This program does not load to the start of BASIC; BMC64 does not start those by itself. Please launch it in VICE."
+                    ))?;
+                }
+            }
+            folder_ready()?;
+            let name = device_file_name(&d.row.title, sha1, file_ext);
             let path = format!("{upload_dir}/{name}");
             // Beim Einlegen eine schon hochgeladene Diskette (gleicher Name = gleicher Inhalt) nicht
             // überschreiben – darauf kann ein Spielstand liegen.
@@ -1688,12 +1886,24 @@ fn launch_bmc64(
             copied,
         });
     }
+    if let Some(memory) = memory {
+        client.start_vic20(memory, Some(&device_path), &[])?;
+        let mem = memory.label();
+        return Ok(LaunchResult {
+            message: tr!(
+                "Gestartet mit {mem} Speicher: {device_path}. BMC64 lädt dafür neu, das dauert etwa eine halbe Minute.",
+                "Started with {mem} memory: {device_path}. BMC64 restarts for this, which takes about half a minute."
+            ),
+            device_path,
+            copied,
+        });
+    }
     if format != "CRT" && st.cart_detach && !st.cart.is_empty() {
         // Ein steckendes Modul würde sonst statt des Spiels starten.
         let _ = client.detach_cartridge();
     }
     client.autostart(&device_path)?;
-    let message = if format == "CRT" {
+    let mut message = if format == "CRT" {
         tr!(
             "Modul eingelegt und gestartet: {device_path}",
             "Cartridge inserted and started: {device_path}"
@@ -1701,10 +1911,54 @@ fn launch_bmc64(
     } else {
         tr!("Gestartet: {device_path}", "Started: {device_path}")
     };
+    if switched {
+        message.push_str(&tr!(
+            " – BMC64 läuft jetzt wieder als C64.",
+            " – BMC64 is running as a C64 again."
+        ));
+    }
     Ok(LaunchResult {
         message,
         device_path,
         copied,
+    })
+}
+
+/// VC20-Modul auf BMC64: Teile hochladen und als festes Modul starten. Braucht es einen Startbefehl, lädt BMC64 dazu
+/// ein kleines BASIC-Programm.
+fn start_vic20_module(
+    client: &Bmc64,
+    d: &db::Details,
+    dir: &str,
+    data: &[u8],
+    module: &crate::vc20::Module,
+) -> Result<LaunchResult> {
+    use crate::vc20;
+    let memory = vc20::start_memory(d, data);
+    let upload = |mark: &str, bytes: &[u8]| -> Result<String> {
+        let title = format!("{mark} {}", d.row.title);
+        let path = format!("{dir}/{}", device_file_name(&title, &d.row.sha1, "prg"));
+        client.upload(&path, bytes)?;
+        Ok(path)
+    };
+    let mut parts = Vec::new();
+    for (block, bytes) in &module.parts {
+        let mark = format!("{:04x}", block.address());
+        parts.push((*block, upload(&mark, &vc20::whole_4k(bytes))?));
+    }
+    let start = module
+        .sys
+        .map(|sys| upload("sys", &vc20::sys_program(memory, sys)))
+        .transpose()?;
+    client.start_vic20(memory, start.as_deref(), &parts)?;
+    let device_path = parts.first().map(|p| p.1.clone()).unwrap_or_default();
+    Ok(LaunchResult {
+        message: tr!(
+            "Modul gestartet: {device_path}. BMC64 lädt dafür neu, das dauert etwa eine halbe Minute.",
+            "Cartridge started: {device_path}. BMC64 restarts for this, which takes about half a minute."
+        ),
+        device_path,
+        copied: true,
     })
 }
 
@@ -1815,7 +2069,7 @@ pub fn run_prg_bytes(dev: &Device, password: &str, name: &str, data: &[u8]) -> R
     };
     if dev.is_bmc64() {
         let client = Bmc64::new(&dev.host, password);
-        let st = client.status()?;
+        let st = client.back_to_c64(client.status()?)?;
         make_dirs(
             &mut Remote::Bmc64(Bmc64::new(&dev.host, password)),
             &upload_dir,
@@ -1993,6 +2247,20 @@ pub(crate) fn teensyrom_payload(format: &str, data: Vec<u8>) -> Result<Vec<u8>> 
 #[cfg(test)]
 mod tests {
     #[test]
+    fn bmc64_wechselt_die_maschine_nur_zum_starten() {
+        // VC20-Spiel starten: geht auch, wenn BMC64 gerade als C64 läuft.
+        assert!(!wrong_machine(true, false, false));
+        assert!(!wrong_machine(true, true, false));
+        // Einlegen startet nichts neu, dafür muss die Maschine stimmen.
+        assert!(wrong_machine(true, false, true));
+        assert!(!wrong_machine(true, true, true));
+        // C64-Spiel, während der VC20 läuft: starten geht, einlegen nicht.
+        assert!(!wrong_machine(false, true, false));
+        assert!(wrong_machine(false, true, true));
+        assert!(!wrong_machine(false, false, false));
+    }
+
+    #[test]
     fn startquelle_ueberspringt_fehlende_lokale_datei() {
         let dir = std::env::temp_dir().join(format!("breadbin-pick-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("neu")).unwrap();
@@ -2039,6 +2307,34 @@ mod tests {
         );
         assert_eq!(device_hints("1541 Ultimate II+", "3.12", "").len(), 1);
         assert_eq!(device_hints("Ultimate II", "3.15a", "").len(), 1);
+    }
+
+    #[test]
+    fn palette_im_videostrom_ab_3_16() {
+        for (product, firmware) in [
+            ("Ultimate 64-II", "3.16"),
+            ("Ultimate 64 Elite", "3.16a"),
+            ("Ultimate 64", "4.0"),
+        ] {
+            assert!(
+                has_palette_stream(product, firmware),
+                "{product} {firmware}"
+            );
+        }
+        for (product, firmware) in [
+            ("Ultimate 64-II", "3.15a"),
+            ("Ultimate 64 Elite", "3.9"),
+            ("Ultimate 64", ""),
+            ("Ultimate 64-II", "1.1.0x2"),
+            ("C64 Ultimate", "1.2.1"),
+            ("C64 Ultimate", "3.16"),
+            ("Ultimate II+", "3.16"),
+        ] {
+            assert!(
+                !has_palette_stream(product, firmware),
+                "{product} {firmware}"
+            );
+        }
     }
 
     #[test]

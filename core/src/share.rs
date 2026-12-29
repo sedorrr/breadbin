@@ -132,6 +132,9 @@ pub struct SharedGame {
     /// Fingerabdruck und Dateien aller bisherigen Einträge gleich. Unbekannte Werte überliest das Einlesen.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub requires: Vec<String>,
+    /// Modell der Plattform (etwa `c16` oder `plus4`, siehe [`crate::db::PLATFORMS`]); fehlt ohne Angabe und beim C64.
+    #[serde(skip_serializing_if = "is_empty")]
+    pub model: String,
 }
 
 /// Zusatzhardware aus der Datenbank (`ultimate,reu16m`) als Liste fürs Austauschformat.
@@ -165,6 +168,22 @@ pub struct ImportReport {
     pub created: i64,
     /// Davon eigene Einträge, deren leere Felder (oder fehlende Bilder) aus den Gemeinschaftsdaten ergänzt wurden.
     pub filled: usize,
+    /// Hinweise, etwa auf Systeme, für die es noch keine Gemeinschaftsdaten gibt.
+    pub notes: Vec<String>,
+}
+
+impl ImportReport {
+    /// Zählt den Bericht einer weiteren Datei dazu (Gemeinschaftsdaten mehrerer Systeme).
+    pub fn add(&mut self, o: ImportReport) {
+        self.games += o.games;
+        self.imported += o.imported;
+        self.in_library += o.in_library;
+        self.kept += o.kept;
+        self.filled += o.filled;
+        self.errors.extend(o.errors);
+        self.notes.extend(o.notes);
+        self.created = self.created.max(o.created);
+    }
 }
 
 fn now() -> i64 {
@@ -238,7 +257,7 @@ fn shareable_where(conn: &Connection, only: Option<&str>) -> Result<Vec<Shareabl
     let mut st = conn.prepare(
         "SELECT c.sha1, c.md5, c.crc32, c.size, c.format, m.title, m.year, m.publisher, m.developer,
                 m.genres, m.players, m.synopsis, m.game_id, m.synopsis_en, m.kind, m.grp, m.party, m.place,
-                c.platform, m.requires
+                c.platform, m.requires, c.model
          FROM metadata m JOIN contents c ON c.sha1 = m.sha1
          WHERE m.provider = ?1 AND m.status = 'ok' AND (?2 IS NULL OR m.sha1 = ?2)
          ORDER BY c.sha1",
@@ -273,6 +292,7 @@ fn shareable_where(conn: &Connection, only: Option<&str>) -> Result<Vec<Shareabl
                     .and_then(|p| u32::try_from(p).ok()),
                 platform: platform_field(&opt(r.get(18)?)),
                 requires: requires_list(r.get::<_, Option<String>>(19)?.as_deref()),
+                model: r.get(20)?,
                 ..texts_fields(opt(r.get(11)?), opt(r.get(13)?))
             })
         })?
@@ -422,6 +442,8 @@ pub struct Compare {
     place: Option<u32>,
     #[serde(skip_serializing_if = "String::is_empty")]
     platform: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    model: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     requires: Vec<String>,
     images: BTreeMap<String, String>,
@@ -445,6 +467,7 @@ impl Compare {
             party: t(&g.party),
             place: g.place,
             platform: platform_field(&g.platform),
+            model: crate::db::normalize_model(&g.platform, &g.model).to_string(),
             requires: requires_list(Some(&g.requires.join(","))),
             images,
         }
@@ -490,6 +513,7 @@ impl Compare {
             && f(&self.party, &other.party)
             && (self.place.is_none() || self.place == other.place)
             && self.platform == other.platform
+            && f(&self.model, &other.model)
             && (self.requires.is_empty() || self.requires == other.requires)
             && self
                 .images
@@ -522,6 +546,12 @@ pub fn without_known(conn: &Connection, games: Vec<Shareable>) -> Result<(Vec<Sh
     Ok((out, known))
 }
 
+/// Nimmt der Server Einträge dieser Plattform an? Bisher nur C64; die anderen bleiben auf dem Rechner und lassen sich
+/// als Austauschdatei weitergeben.
+fn submission_open(g: &SharedGame) -> bool {
+    g.platform.is_empty()
+}
+
 /// Was „Beitrag einsenden“ schickt: nur Neues und Geändertes (oder mit `all` alle eigenen Einträge), jeweils ohne
 /// das, was die Gemeinschaftsdaten schon enthalten.
 pub fn submittable(conn: &Connection, all: bool) -> Result<Vec<Shareable>> {
@@ -530,6 +560,10 @@ pub fn submittable(conn: &Connection, all: bool) -> Result<Vec<Shareable>> {
     } else {
         pending_submission(conn)?
     };
+    let games = games
+        .into_iter()
+        .filter(|(g, _)| submission_open(g))
+        .collect();
     Ok(without_known(conn, games)?.0)
 }
 
@@ -605,8 +639,11 @@ pub fn export_games(
 /// „Beitrag vorbereiten“: schreibt `games/` und `images/` in einen Ordner, z. B. die Arbeitskopie
 /// eines Forks der Gemeinschaftsdatenbank. Vorhandene Dateien derselben Spiele werden ersetzt, ein
 /// vorhandener Kopf bleibt; fehlt er, wird er angelegt. Gibt die Zahl der Spiele zurück.
+///
+/// Die Gemeinschaftsdatenbank enthält bisher nur C64-Einträge; andere Plattformen bleiben draußen.
 pub fn export_dir(conn: &Connection, media_dir: &Path, dir: &Path, app: &str) -> Result<usize> {
-    let games = shareable(conn)?;
+    let mut games = shareable(conn)?;
+    games.retain(|(g, _)| submission_open(g));
     ensure!(!games.is_empty(), nothing_to_share());
     let manifest = (!dir.join(MANIFEST).exists()).then(|| Manifest {
         format: FORMAT.into(),
@@ -981,6 +1018,18 @@ pub fn nothing_new() -> anyhow::Error {
     ))
 }
 
+/// Wie [`nothing_new`]; gibt es eigene Einträge für Systeme, deren Einsenden noch nicht geht, steht das dabei.
+pub fn nothing_new_for(conn: &Connection) -> anyhow::Error {
+    let closed = shareable(conn).is_ok_and(|g| g.iter().any(|(g, _)| !submission_open(g)));
+    if !closed {
+        return nothing_new();
+    }
+    anyhow::anyhow!(tr!(
+        "Nichts Neues einzusenden. Einsenden geht bisher nur für C64-Spiele; Angaben zu anderen Systemen lassen sich als Austauschdatei weitergeben.",
+        "Nothing new to submit. So far only C64 games can be submitted; details for other systems can be shared as an exchange file."
+    ))
+}
+
 /// Ein Eintrag mit Lücken vor dem Einsenden (nur Hinweis, Einsenden bleibt möglich).
 #[derive(Debug, Serialize, Default, Clone)]
 pub struct GapEntry {
@@ -1175,13 +1224,16 @@ pub fn download_with(
         ))
     })?;
     let status = resp.status().as_u16();
-    ensure!(
-        status == 200,
-        tr!(
+    if status != 200 {
+        let msg = tr!(
             "Gemeinschaftsdaten nicht erreichbar (Fehler {status}). Ist das Repository privat, lässt sich die Datei nur im Browser herunterladen und mit „Austauschdatei einlesen“ öffnen.",
             "Community data unreachable (error {status}). If the repository is private, download the file in the browser and open it with “Read exchange file”."
-        )
-    );
+        );
+        if status == 404 {
+            return Err(NotPublished(msg).into());
+        }
+        bail!(msg);
+    }
     let tmp = std::env::temp_dir().join(format!("breadbin-db-{}.zip", std::process::id()));
     let total = resp
         .headers()
@@ -1221,12 +1273,79 @@ pub struct Stand {
     pub created: i64,
 }
 
-/// Adresse von `stand.json` zur Adresse einer Austauschdatei `…/breadbin-db.zip`, sonst `None`.
+/// Adresse von `stand.json` zur Adresse einer Austauschdatei `…/breadbin-db.zip` (bzw. `stand-c16.json` zu
+/// `…/breadbin-db-c16.zip`), sonst `None`.
 pub fn stand_url(zip_url: &str) -> Option<String> {
-    zip_url
-        .strip_suffix("breadbin-db.zip")
-        .map(|base| format!("{base}stand.json"))
+    let (base, file) = zip_url.rsplit_once('/')?;
+    let system = file.strip_prefix("breadbin-db")?.strip_suffix(".zip")?;
+    (system.is_empty() || system.starts_with('-')).then(|| format!("{base}/stand{system}.json"))
 }
+
+/// Adresse der Gemeinschaftsdaten einer Plattform: je System eine eigene Datei neben der des C64
+/// (`breadbin-db.zip` → `breadbin-db-c16.zip`). `None`, wenn die eingestellte Adresse anders heißt.
+pub fn community_url_for(c64_url: &str, platform: &str) -> Option<String> {
+    if platform == crate::db::DEFAULT_PLATFORM {
+        return Some(c64_url.to_string());
+    }
+    let base = c64_url.strip_suffix("breadbin-db.zip")?;
+    Some(format!("{base}breadbin-db-{platform}.zip"))
+}
+
+/// Einstellung: Plattformen, deren Gemeinschaftsdaten geladen werden (Kennungen, durch Komma getrennt).
+pub const COMMUNITY_SYSTEMS: &str = "community_systems";
+
+/// Gewählte Plattformen in fester Reihenfolge; ohne Einstellung nur der C64. „-“ = keine.
+pub fn community_systems(conn: &Connection) -> Vec<&'static str> {
+    let set = crate::db::get_setting(conn, COMMUNITY_SYSTEMS)
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    if set.trim().is_empty() {
+        return vec![crate::db::DEFAULT_PLATFORM];
+    }
+    let set: Vec<&str> = set.split(',').map(str::trim).collect();
+    crate::db::PLATFORMS
+        .iter()
+        .map(|p| p.id)
+        .filter(|p| set.contains(p))
+        .collect()
+}
+
+/// Auswahl speichern (siehe [`community_systems`]).
+pub fn save_community_systems(conn: &Connection, systems: &[String]) -> Result<()> {
+    let list: Vec<&str> = crate::db::PLATFORMS
+        .iter()
+        .map(|p| p.id)
+        .filter(|p| systems.iter().any(|s| s == p))
+        .collect();
+    let value = if list.is_empty() {
+        "-".to_string()
+    } else {
+        list.join(",")
+    };
+    crate::db::set_setting(conn, COMMUNITY_SYSTEMS, &value)
+}
+
+/// Einstellung mit dem Zeitstempel des zuletzt geladenen Stands je Plattform.
+pub fn community_created_key(platform: &str) -> String {
+    if platform == crate::db::DEFAULT_PLATFORM {
+        "community_created".into()
+    } else {
+        format!("community_created.{platform}")
+    }
+}
+
+/// Die Adresse gibt es (noch) nicht: der Server antwortet mit 404.
+#[derive(Debug)]
+pub struct NotPublished(String);
+
+impl std::fmt::Display for NotPublished {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for NotPublished {}
 
 /// Kleine JSON-Datei laden (Stand, Versionshinweis): nur https (bzw. localhost), höchstens 64 KB.
 pub fn fetch_json<T: serde::de::DeserializeOwned>(url: &str, user_agent: &str) -> Result<T> {
@@ -1638,6 +1757,7 @@ pub fn import_with(
                 "INSERT OR REPLACE INTO community(sha1, cmp) VALUES(?, ?)",
                 params![g.sha1, serde_json::to_string(&cmp)?],
             )?;
+            crate::db::refresh_platforms(&tx, Some(&g.sha1))?;
             let existing: Option<(String, String, Option<String>)> = tx
                 .query_row(
                     "SELECT provider, status, game_id FROM metadata WHERE sha1 = ?",
@@ -1685,12 +1805,6 @@ pub fn import_with(
                 [&g.sha1],
             )?;
             let (de, en) = texts_of(&g);
-            if let Some(p) = crate::db::normalize_platform(&g.platform) {
-                tx.execute(
-                    "UPDATE contents SET platform = ? WHERE sha1 = ?",
-                    params![p, g.sha1],
-                )?;
-            }
             tx.execute(
                 "INSERT OR REPLACE INTO metadata(sha1, provider, status, game_id, title, synopsis, year, publisher,
                                                  developer, genres, players, rating, fetched_at, synopsis_en, history,
@@ -1955,15 +2069,16 @@ mod tests {
         let r = import(&mut conn2, &dir2.path().join("media"), &out).unwrap();
         assert_eq!((r.imported, r.errors.len()), (1, 0));
         // Noch nicht freigeschaltete Plattformen lehnt das Einlesen ab.
-        let c16 = SharedGame {
-            platform: "c16".into(),
+        let fremd = SharedGame {
+            platform: "pet".into(),
             ..Default::default()
         };
-        let err = check_game(&c16).unwrap_err().to_string();
-        assert!(err.contains("c16"), "{err}");
+        let err = check_game(&fremd).unwrap_err().to_string();
+        assert!(err.contains("pet"), "{err}");
+        assert_eq!(db::normalize_platform("C16"), Some("c16"));
         assert_eq!(db::normalize_platform(""), Some("c64"));
         assert_eq!(db::normalize_platform(" C64 "), Some("c64"));
-        assert_eq!(db::normalize_platform("vc20"), None);
+        assert_eq!(db::normalize_platform("pet"), None);
     }
 
     #[test]
@@ -2773,5 +2888,111 @@ mod tests {
         )
         .unwrap();
         assert_eq!((r.imported, r.in_library), (1, 1));
+    }
+
+    /// Fester C64-Eintrag mit allen Feldern, für den Vergleich mit der Fassung vor den weiteren Plattformen.
+    fn golden() -> Shareable {
+        (
+            SharedGame {
+                version: VERSION,
+                sha1: "a".repeat(40),
+                md5: "b".repeat(32),
+                crc32: "cccccccc".into(),
+                size: 174848,
+                format: "D64".into(),
+                title: "Testspiel".into(),
+                year: "1986".into(),
+                publisher: "Verlag".into(),
+                genres: vec!["Arcade".into(), "Puzzle".into()],
+                players: "2".into(),
+                requires: vec!["reu".into()],
+                ..texts_fields("Text".into(), "Text en".into())
+            },
+            vec![("ss".into(), "own_0123456789abcdef.png".into())],
+        )
+    }
+
+    #[test]
+    fn c64_fingerabdruck_unveraendert() {
+        // Vor den weiteren Plattformen (Stand nach 0.9.10) errechnet: ändert er sich, würden alle C64-Einträge
+        // neu eingesandt.
+        assert_eq!(
+            fingerprint(&golden()),
+            "6a9c1b6b76ddc320dd2bfa37fcfe468cc46b7f61"
+        );
+        assert_eq!(
+            serde_json::to_string(&golden().0).unwrap(),
+            concat!(
+                r#"{"version":1,"sha1":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","#,
+                r#""md5":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","crc32":"cccccccc","size":174848,"format":"D64","#,
+                r#""files":[],"title":"Testspiel","year":"1986","publisher":"Verlag","genres":["Arcade","Puzzle"],"#,
+                r#""players":"2","synopsis":"Text","texts":{"de":"Text","en":"Text en"},"requires":["reu"]}"#
+            )
+        );
+    }
+
+    #[test]
+    fn c16_austausch_ohne_einsenden() {
+        let (dir, conn) = library(&["eigen.prg", "normal.prg"]);
+        let media = dir.path().join("media");
+        let (c16, c64) = (sha1_of(&conn, "eigen"), sha1_of(&conn, "normal"));
+        for (sha1, title) in [(&c16, "Archon"), (&c64, "Paradroid")] {
+            let m = metadata::OwnMeta {
+                title: title.into(),
+                ..Default::default()
+            };
+            metadata::save_own(&conn, std::slice::from_ref(sha1), &m, true).unwrap();
+        }
+        db::set_platform_choice(
+            &conn,
+            std::slice::from_ref(&c16),
+            Some("c16"),
+            Some("plus4"),
+        )
+        .unwrap();
+        // Einsenden und „Beitrag vorbereiten“ nur für den C64, die Austauschdatei enthält beide.
+        for all in [false, true] {
+            let out = submittable(&conn, all).unwrap();
+            assert_eq!(out.len(), 1);
+            assert_eq!(out[0].0.title, "Paradroid");
+        }
+        let repo = dir.path().join("repo");
+        assert_eq!(export_dir(&conn, &media, &repo, "t").unwrap(), 1);
+        let zip = dir.path().join("teilen.zip");
+        assert_eq!(export(&conn, &media, &zip, "t").unwrap(), 2);
+        // Beim Empfänger, dessen Quelle als C64 gilt, kommen Plattform und Modell mit.
+        let (dir2, mut conn2) = library(&["eigen.prg", "normal.prg"]);
+        let r = import(&mut conn2, &dir2.path().join("media"), &zip).unwrap();
+        assert_eq!((r.imported, r.errors.len()), (2, 0));
+        let row = db::details(&conn2, &c16).unwrap().row;
+        assert_eq!(
+            (row.platform.as_str(), row.model.as_str()),
+            ("c16", "plus4")
+        );
+        assert_eq!(db::details(&conn2, &c64).unwrap().row.platform, "c64");
+        // Auch nach dem nächsten Scan und dem Neuberechnen.
+        db::refresh_platforms(&conn2, None).unwrap();
+        assert_eq!(db::details(&conn2, &c16).unwrap().row.platform, "c16");
+    }
+
+    #[test]
+    fn gemeinschaftsdaten_je_system() {
+        let base = DEFAULT_COMMUNITY_URL;
+        assert_eq!(community_url_for(base, "c64").as_deref(), Some(base));
+        let c16 = community_url_for(base, "c16").unwrap();
+        assert!(c16.ends_with("/breadbin-db-c16.zip"), "{c16}");
+        assert!(stand_url(&c16).unwrap().ends_with("/stand-c16.json"));
+        assert!(stand_url(base).unwrap().ends_with("/stand.json"));
+        assert_eq!(
+            community_url_for("https://example.org/meine.zip", "c16"),
+            None
+        );
+        assert_eq!(stand_url("https://example.org/meine.zip"), None);
+        let conn = db::open_in_memory().unwrap();
+        assert_eq!(community_systems(&conn), ["c64"], "Voreinstellung");
+        save_community_systems(&conn, &["c16".into(), "c64".into()]).unwrap();
+        assert_eq!(community_systems(&conn), ["c64", "c16"]);
+        save_community_systems(&conn, &[]).unwrap();
+        assert!(community_systems(&conn).is_empty());
     }
 }

@@ -29,7 +29,16 @@ CREATE TABLE IF NOT EXISTS contents(
     format     TEXT NOT NULL,
     image_name TEXT,
     detail     TEXT,
-    platform   TEXT NOT NULL DEFAULT 'c64' -- Rechner, für den der Inhalt ist (siehe PLATFORMS)
+    platform   TEXT NOT NULL DEFAULT 'c64', -- geltender Rechner (siehe PLATFORMS und refresh_platforms)
+    model      TEXT NOT NULL DEFAULT '',    -- geltendes Modell der Plattform (leer = Vorgabe)
+    detected   TEXT NOT NULL DEFAULT ''     -- Rechner laut Dateikopf, nur wenn er eindeutig ist
+);
+-- Angabe des Nutzers zu Rechner und Modell je Inhalt (leer = automatisch). Eigene Tabelle, damit sie bleibt, auch
+-- wenn die Datei vorübergehend fehlt oder neu eingelesen wird.
+CREATE TABLE IF NOT EXISTS platform_choice(
+    sha1     TEXT PRIMARY KEY,
+    platform TEXT NOT NULL DEFAULT '',
+    model    TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS entries(
     sha1   TEXT NOT NULL REFERENCES contents(sha1) ON DELETE CASCADE,
@@ -228,6 +237,7 @@ pub fn open(path: &Path) -> Result<Connection> {
             path.display()
         )
     })?;
+    keep_old_version(&conn, path)?;
     init(&conn)?;
     crate::sid::attach(&conn, Some(&crate::sid::db_path_for(path)))?;
     Ok(conn)
@@ -245,13 +255,128 @@ pub fn open_in_memory() -> Result<Connection> {
 /// von Breadbin die Datenbank nicht mehr richtig lesen oder beim Schreiben beschädigen würde (Spalte
 /// umgedeutet, Tabelle ersetzt); solche Datenbanken öffnet eine ältere Fassung dann nicht mehr.
 /// Beschreibung: `docs/Datenbank.md`.
-pub const SCHEMA_VERSION: i64 = 1;
+///
+/// 2 (seit 0.10.0): weitere Plattformen neben dem C64; ältere Fassungen würden sie als C64-Spiele zeigen und starten.
+pub const SCHEMA_VERSION: i64 = 2;
+
+/// Vor dem Anheben der Version einmalig eine Kopie der alten Datenbank daneben legen
+/// (`spiele.vor-version-2.sqlite`): Ältere Fassungen von Breadbin öffnen die angehobene nicht mehr.
+fn keep_old_version(conn: &Connection, path: &Path) -> Result<()> {
+    conn.busy_timeout(std::time::Duration::from_secs(10))?;
+    let filled: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sources')",
+        [],
+        |r| r.get(0),
+    )?;
+    if !filled || schema_version(conn)? >= SCHEMA_VERSION {
+        return Ok(());
+    }
+    let keep = path.with_extension(format!("vor-version-{SCHEMA_VERSION}.sqlite"));
+    if keep.exists() {
+        return Ok(());
+    }
+    // Erst unter anderem Namen: Eine abgebrochene Kopie soll nicht als fertige gelten.
+    let part = keep.with_extension("part");
+    let _ = std::fs::remove_file(&part);
+    conn.execute("VACUUM INTO ?", [part.to_string_lossy()])
+        .map_err(anyhow::Error::from)
+        .and_then(|_| Ok(std::fs::rename(&part, &keep)?))
+        .with_context(|| {
+            let _ = std::fs::remove_file(&part);
+            tr!(
+                "Vor dem Umstellen der Bibliothek lässt sich keine Sicherungskopie anlegen ({}). Ist genug Platz frei?",
+                "Cannot create a backup copy before converting the library ({}). Is there enough free space?",
+                keep.display()
+            )
+        })
+}
+
+/// Eine Plattform, die diese Fassung kennt.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Platform {
+    /// Kennung in Datenbank und Austauschformat.
+    pub id: &'static str,
+    /// Anzeigename, in allen Sprachen gleich.
+    pub name: &'static str,
+    /// Systemnummer bei ScreenScraper.
+    pub screenscraper: u32,
+    /// Modelle (Kennung, Anzeigename), das erste ist die Vorgabe; leer = keine Auswahl.
+    pub models: &'static [(&'static str, &'static str)],
+    /// Übliche Ladeadresse von BASIC-Programmen; nur Abweichungen werden angezeigt.
+    pub load_address: u16,
+    /// VICE-Programme für diesen Rechner; das erste nimmt Breadbin von sich aus. Leer = VICE kennt ihn nicht.
+    pub vice: &'static [&'static str],
+}
 
 /// Plattformen, die diese Fassung annimmt (Spalte `platform` in `contents`/`sources`, Feld `platform` im
-/// Austauschformat). Vorbereitet seit 0.9.9; bis weitere freigeschaltet werden, gibt es nur den C64. Wird eine
-/// Plattform freigeschaltet, steigt [`SCHEMA_VERSION`], damit ältere Fassungen solche Einträge nicht als C64 zeigen.
-pub const PLATFORMS: [&str; 1] = ["c64"];
+/// Austauschformat); der C64 zuerst. Eine weitere freischalten: Zeile hier ergänzen, Kennung im Dateikopf in
+/// [`crate::formats`], Emulator in [`crate::emulator`]. Kennt eine veröffentlichte Fassung sie noch nicht, muss auch
+/// [`SCHEMA_VERSION`] steigen.
+pub const PLATFORMS: &[Platform] = &[
+    Platform {
+        id: "c64",
+        name: "C64",
+        screenscraper: 66,
+        models: &[],
+        load_address: 0x0801,
+        vice: &["x64sc", "x64", "x128", "xscpu64"],
+    },
+    Platform {
+        id: "c16",
+        name: "C16/Plus4",
+        // ScreenScraper führt die ganze 264er-Reihe unter „Plus/4“.
+        screenscraper: 99,
+        models: &[("plus4", "Plus/4"), ("c16", "C16")],
+        load_address: 0x1001,
+        vice: &["xplus4"],
+    },
+    Platform {
+        id: "vc20",
+        name: "VC20",
+        screenscraper: 73,
+        // Speicherstufe, siehe `crate::vc20::Memory`. Ohne Angabe schlägt Breadbin sie je Spiel vor (`auto_memory`).
+        models: &[
+            ("none", "5K"),
+            ("3k", "+3K"),
+            ("8k", "+8K"),
+            ("16k", "+16K"),
+            ("24k", "+24K"),
+            ("32k", "+32K"),
+            ("35k", "+35K"),
+            ("b5", "+8K ($A000)"),
+        ],
+        load_address: 0x1001,
+        vice: &["xvic"],
+    },
+    Platform {
+        id: "amiga",
+        name: "Amiga",
+        // Ohne AGA; ScreenScraper führt Amiga (AGA), CD32 und CDTV als eigene Systeme.
+        screenscraper: 64,
+        models: &[
+            ("a500", "Amiga 500"),
+            ("a500plus", "Amiga 500 Plus"),
+            ("a600", "Amiga 600"),
+            ("a1000", "Amiga 1000"),
+            ("a1200", "Amiga 1200"),
+            ("a2000", "Amiga 2000"),
+            ("a4000", "Amiga 4000"),
+            ("cd32", "Amiga CD32"),
+        ],
+        load_address: 0,
+        // Eigene Emulatoren, siehe [`crate::amiga::Emu`].
+        vice: &[],
+    },
+];
 pub const DEFAULT_PLATFORM: &str = "c64";
+
+/// Beschreibung einer Plattform; Unbekanntes und Leeres zählt als C64.
+pub fn platform(id: &str) -> &'static Platform {
+    PLATFORMS
+        .iter()
+        .find(|p| p.id == id)
+        .unwrap_or(&PLATFORMS[0])
+}
 
 /// Plattform zum Speichern: leer → `c64`, sonst klein geschrieben; `None`, wenn diese Fassung sie nicht kennt.
 pub fn normalize_platform(platform: &str) -> Option<&'static str> {
@@ -259,7 +384,130 @@ pub fn normalize_platform(platform: &str) -> Option<&'static str> {
     if p.is_empty() {
         return Some(DEFAULT_PLATFORM);
     }
-    PLATFORMS.iter().copied().find(|x| *x == p)
+    PLATFORMS.iter().map(|x| x.id).find(|x| *x == p)
+}
+
+/// Modell zum Speichern: leer, wenn die Plattform es nicht kennt.
+pub fn normalize_model(platform_id: &str, model: &str) -> &'static str {
+    let m = model.trim().to_ascii_lowercase();
+    platform(platform_id)
+        .models
+        .iter()
+        .map(|x| x.0)
+        .find(|x| *x == m)
+        .unwrap_or_default()
+}
+
+/// Geltende Plattform eines Inhalts.
+pub fn platform_of(conn: &Connection, sha1: &str) -> Result<&'static Platform> {
+    let id: Option<String> = conn
+        .prepare_cached("SELECT platform FROM contents WHERE sha1 = ?")?
+        .query_row([sha1], |r| r.get(0))
+        .optional()?;
+    Ok(platform(id.as_deref().unwrap_or_default()))
+}
+
+/// Rechnet geltende Plattform und Modell aller Inhalte (oder nur von `only`) neu aus. Es zählt der Reihe nach: Angabe
+/// des Nutzers, eindeutiger Dateikopf, Gemeinschaftsdaten, eine Quelle für einen anderen Rechner als den C64, sonst C64.
+///
+/// Wechselt die Plattform, fallen Ergebnisse weg, die ScreenScraper von selbst für das falsche System geliefert hat;
+/// eigene, von Hand zugeordnete und Gemeinschaftsangaben bleiben.
+pub fn refresh_platforms(conn: &Connection, only: Option<&str>) -> Result<usize> {
+    let mut st = conn.prepare_cached(&format!(
+        "SELECT c.sha1, c.platform, c.model,
+                COALESCE(NULLIF(pc.platform, ''), NULLIF(c.detected, ''), json_extract(cm.cmp, '$.platform'),
+                         (SELECT s.platform FROM files f JOIN sources s ON s.id = f.source_id
+                          WHERE f.sha1 = c.sha1 AND s.platform <> '{DEFAULT_PLATFORM}' ORDER BY f.id LIMIT 1),
+                         '{DEFAULT_PLATFORM}'),
+                COALESCE(NULLIF(pc.model, ''), json_extract(cm.cmp, '$.model'), '')
+         FROM contents c LEFT JOIN platform_choice pc ON pc.sha1 = c.sha1 LEFT JOIN community cm ON cm.sha1 = c.sha1
+         {}",
+        if only.is_some() { "WHERE c.sha1 = ?1" } else { "" }
+    ))?;
+    let params: &[&dyn rusqlite::ToSql] = match &only {
+        Some(s) => &[s],
+        None => &[],
+    };
+    let mut changed = Vec::new();
+    let mut rows = st.query(params)?;
+    while let Some(r) = rows.next()? {
+        let (old_platform, old_model): (String, String) = (r.get(1)?, r.get(2)?);
+        let new_platform = normalize_platform(&r.get::<_, String>(3)?).unwrap_or(DEFAULT_PLATFORM);
+        let new_model = normalize_model(new_platform, &r.get::<_, String>(4)?);
+        if new_platform != old_platform || new_model != old_model {
+            changed.push((
+                r.get::<_, String>(0)?,
+                new_platform,
+                new_model,
+                new_platform != old_platform,
+            ));
+        }
+    }
+    drop(rows);
+    for (sha1, platform, model, moved) in &changed {
+        conn.prepare_cached("UPDATE contents SET platform = ?, model = ? WHERE sha1 = ?")?
+            .execute(params![platform, model, sha1])?;
+        if *moved
+            && conn
+                .prepare_cached(
+                    "DELETE FROM metadata WHERE sha1 = ? AND status <> 'rejected'
+                     AND provider IN ('screenscraper', 'screenscraper:name')",
+                )?
+                .execute([sha1])?
+                > 0
+        {
+            conn.execute(
+                "DELETE FROM media WHERE sha1 = ? AND file LIKE 'ss\\_%' ESCAPE '\\'",
+                [sha1],
+            )?;
+        }
+    }
+    Ok(changed.len())
+}
+
+/// Angabe des Nutzers zu Rechner bzw. Modell setzen; `None` = unverändert lassen, leer = wieder automatisch.
+pub fn set_platform_choice(
+    conn: &Connection,
+    sha1s: &[String],
+    platform: Option<&str>,
+    model: Option<&str>,
+) -> Result<()> {
+    let platform = match platform.map(str::trim) {
+        Some("") => Some(""),
+        Some(p) => Some(
+            normalize_platform(p)
+                .with_context(|| tr!("Unbekannte Plattform „{p}“", "Unknown platform “{p}”"))?,
+        ),
+        None => None,
+    };
+    let tx = conn.unchecked_transaction()?;
+    for sha1 in sha1s {
+        tx.prepare_cached(
+            "INSERT INTO platform_choice(sha1, platform, model) VALUES(?1, COALESCE(?2, ''), COALESCE(?3, ''))
+             ON CONFLICT(sha1) DO UPDATE SET platform = COALESCE(?2, platform), model = COALESCE(?3, model)",
+        )?
+        .execute(params![sha1, platform, model.map(|m| m.trim().to_ascii_lowercase())])?;
+        tx.prepare_cached(
+            "DELETE FROM platform_choice WHERE sha1 = ? AND platform = '' AND model = ''",
+        )?
+        .execute([sha1])?;
+        refresh_platforms(&tx, Some(sha1))?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+/// Plattformen der Bibliothek (Inhalte und Quellen), in fester Reihenfolge. Mehr als eine → Filter und Kennzeichen.
+pub fn platforms_in_use(conn: &Connection) -> Result<Vec<&'static str>> {
+    let used: Vec<String> = conn
+        .prepare("SELECT platform FROM contents UNION SELECT platform FROM sources")?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(PLATFORMS
+        .iter()
+        .map(|p| p.id)
+        .filter(|p| used.iter().any(|u| u == p))
+        .collect())
 }
 
 /// Zusatzhardware, die ein Inhalt braucht (Spalte `metadata.requires`, Feld `requires` im Austauschformat), in fester
@@ -314,8 +562,10 @@ pub fn schema_version(conn: &Connection) -> Result<i64> {
 
 fn init(conn: &Connection) -> Result<()> {
     // busy_timeout: Scan, Abruf und Oberfläche schreiben über eigene Verbindungen.
+    // temp_store: Zwischendaten beim Sortieren im Arbeitsspeicher statt auf der Platte; bei großen
+    // Bibliotheken schrieb sonst jeder Aufbau der Liste mehrere hundert MB.
     conn.execute_batch(
-        "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=10000;",
+        "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=10000; PRAGMA temp_store=MEMORY;",
     )?;
     let found = schema_version(conn)?;
     if found > SCHEMA_VERSION {
@@ -368,6 +618,19 @@ fn migrate(conn: &Connection) -> Result<()> {
     }
     if !has_column("sources", "platform")? {
         conn.execute_batch("ALTER TABLE sources ADD COLUMN platform TEXT NOT NULL DEFAULT 'c64'")?;
+    }
+    if !has_column("contents", "model")? {
+        conn.execute_batch("ALTER TABLE contents ADD COLUMN model TEXT NOT NULL DEFAULT ''")?;
+    }
+    if !has_column("contents", "detected")? {
+        // Lesbare CRTs hatten bisher immer den C64-Kopf. Als beschädigt geltende Module und Bänder können von einem
+        // anderen Rechner sein: Der nächste Scan liest sie noch einmal.
+        conn.execute_batch(
+            "ALTER TABLE contents ADD COLUMN detected TEXT NOT NULL DEFAULT '';
+             UPDATE contents SET detected = 'c64' WHERE format = 'CRT' AND detail NOT LIKE '%beschädigt%';
+             UPDATE files SET fsize = -1 WHERE sha1 IN
+                 (SELECT sha1 FROM contents WHERE format IN ('CRT', 'TAP') AND detail LIKE '%beschädigt%');",
+        )?;
     }
     // Englische Beschreibung zu eigenen und Gemeinschaftsangaben (`synopsis` = deutsch bzw. bisheriger Text).
     if !has_column("metadata", "history")? {
@@ -461,13 +724,15 @@ pub struct Source {
     pub sid_files: i64,
     /// Spiele einlesen (aus = nur SID-Musik).
     pub games: bool,
+    /// Rechner, für den die Spiele dieser Quelle sind (Kennung aus [`PLATFORMS`]).
+    pub platform: String,
 }
 
 pub fn list_sources(conn: &Connection) -> Result<Vec<Source>> {
     let mut st = conn.prepare(
         "SELECT s.id, s.kind, s.label, s.location, s.last_scan,
                 (SELECT COUNT(*) FROM files f WHERE f.source_id = s.id), s.quick, s.sids,
-                (SELECT COUNT(*) FROM sid.sid_files sf WHERE sf.source_id = s.id), s.games
+                (SELECT COUNT(*) FROM sid.sid_files sf WHERE sf.source_id = s.id), s.games, s.platform
          FROM sources s ORDER BY s.label COLLATE NOCASE",
     )?;
     let rows = st.query_map([], |r| {
@@ -482,6 +747,7 @@ pub fn list_sources(conn: &Connection) -> Result<Vec<Source>> {
             sids: r.get(7)?,
             sid_files: r.get(8)?,
             games: r.get(9)?,
+            platform: r.get(10)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -573,6 +839,34 @@ pub fn set_source_games(conn: &Connection, id: i64, on: bool) -> Result<()> {
     Ok(())
 }
 
+/// Rechner, für den die Spiele dieser Quelle sind; gilt sofort für alles schon Eingelesene.
+pub fn set_source_platform(conn: &Connection, id: i64, platform: &str) -> Result<()> {
+    let p = normalize_platform(platform).with_context(|| {
+        tr!(
+            "Unbekannte Plattform „{platform}“",
+            "Unknown platform “{platform}”"
+        )
+    })?;
+    let tx = conn.unchecked_transaction()?;
+    if tx.execute(
+        "UPDATE sources SET platform = ?1 WHERE id = ?2 AND platform <> ?1",
+        params![p, id],
+    )? > 0
+    {
+        refresh_platforms(&tx, None)?;
+        if p == "vc20" {
+            // Rohe Module galten bisher als beschädigt: beim nächsten Scan neu lesen.
+            tx.execute(
+                "UPDATE files SET fsize = -1 WHERE source_id = ? AND sha1 IN
+                 (SELECT sha1 FROM contents WHERE format = 'CRT' AND detail LIKE '%beschädigt%')",
+                [id],
+            )?;
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 /// SID-Musik dieser Quelle einlesen (ab dem nächsten Scan) oder vergessen.
 pub fn set_source_sids(conn: &Connection, id: i64, on: bool) -> Result<()> {
     conn.execute("UPDATE sources SET sids = ? WHERE id = ?", params![on, id])?;
@@ -587,6 +881,7 @@ pub fn remove_source(conn: &Connection, id: i64) -> Result<()> {
     conn.execute("DELETE FROM files WHERE source_id = ?", [id])?;
     conn.execute("DELETE FROM sources WHERE id = ?", [id])?;
     remove_orphans(conn)?;
+    refresh_platforms(conn, None)?;
     Ok(())
 }
 
@@ -624,6 +919,9 @@ pub struct GameRow {
     pub kind: Option<String>,
     /// Zusatzhardware (`ultimate,reu16m` …, siehe [`REQUIRES`]); `None` = läuft auf jedem C64.
     pub requires: Option<String>,
+    /// Rechner (Kennung aus [`PLATFORMS`]) und Modell (leer = Vorgabe).
+    pub platform: String,
+    pub model: String,
     /// Spielnummer bei ScreenScraper, wenn bekannt.
     pub game_id: Option<String>,
     /// Beim Zusammenfassen: alle Inhalte dieses Spiels, dieser zuerst; sonst nur dieser.
@@ -663,21 +961,50 @@ const ROW_SELECT: &str =
                 (SELECT n.done FROM notes n WHERE n.sha1 = c.sha1),
                 (SELECT COUNT(*) FROM launches l WHERE l.sha1 = c.sha1),
                 CASE WHEN m.status = 'ok' THEN m.kind END,
-                CASE WHEN m.status = 'ok' THEN m.requires END
+                CASE WHEN m.status = 'ok' THEN m.requires END,
+                c.platform, c.model,
+                MIN(CASE WHEN c.format = 'ADF' THEN f.path || '/' || f.member END)
          FROM files f JOIN contents c ON c.sha1 = f.sha1 LEFT JOIN metadata m ON m.sha1 = c.sha1";
+
+/// Diskettennummer und Reihe einer Amiga-Diskette aus Pfad (und ZIP-Mitglied).
+fn amiga_disk(path: &str) -> (Option<String>, Option<String>) {
+    let name = path.trim_end_matches('/').rsplit(['/', '\\']).next();
+    let stem = name.map(|n| n.rsplit_once('.').map_or(n, |s| s.0));
+    match stem.and_then(crate::amiga::disk_no) {
+        Some(d) => (
+            Some(d.number.to_string()),
+            Some(format!("ADF:{}|{}", d.set, d.of.unwrap_or(0))),
+        ),
+        None => (None, None),
+    }
+}
 
 fn game_row(r: &rusqlite::Row) -> rusqlite::Result<GameRow> {
     let sha1: String = r.get(0)?;
     let format: String = r.get(2)?;
     // Die Seite steht im Dateinamen, nicht im Titel von ScreenScraper.
     let file_title: String = r.get(15)?;
-    let disk = crate::screenscraper::disk_side(&file_title);
-    let disk_set = disk.as_ref().map(|_| {
-        format!(
-            "{format}:{}",
-            crate::screenscraper::normalize_title(&crate::screenscraper::clean_title(&file_title))
-        )
-    });
+    let (disk, disk_set) = if format == "ADF" {
+        // Amiga: Nummern über 9 und Seiten hinter Klammern stehen nur im vollen Dateinamen.
+        let path: String = r.get::<_, Option<String>>(24)?.unwrap_or_default();
+        amiga_disk(&path)
+    } else {
+        let disk = crate::screenscraper::disk_side(&file_title);
+        let set = disk.as_ref().map(|_| {
+            format!(
+                "{format}:{}",
+                crate::screenscraper::normalize_title(&crate::screenscraper::clean_title(
+                    &file_title
+                ))
+            )
+        });
+        (disk, set)
+    };
+    let platform: String = r.get(22)?;
+    let usual = format!(
+        "Ladeadresse ${:04X}",
+        self::platform(&platform).load_address
+    );
     Ok(GameRow {
         variants: vec![sha1.clone()],
         formats: format.clone(),
@@ -686,7 +1013,7 @@ fn game_row(r: &rusqlite::Row) -> rusqlite::Result<GameRow> {
         format,
         size: r.get(3)?,
         image_name: r.get(4)?,
-        detail: r.get(5)?,
+        detail: r.get::<_, Option<String>>(5)?.filter(|d| *d != usual),
         year: r.get(6)?,
         publisher: r.get(7)?,
         locations: r.get(8)?,
@@ -697,6 +1024,8 @@ fn game_row(r: &rusqlite::Row) -> rusqlite::Result<GameRow> {
         launch_count: r.get(19)?,
         kind: r.get(20)?,
         requires: r.get(21)?,
+        platform,
+        model: r.get(23)?,
         game_id: r.get(13)?,
         ungrouped: r.get(14)?,
         disk,
@@ -740,6 +1069,8 @@ pub struct Search {
     /// Zusatzhardware: leer = alle, `ultimate` = nur auf dem Ultimate, `reu` = braucht eine REU, `none` = ohne
     /// Zusatzhardware.
     pub requires: String,
+    /// Rechner (Kennung aus [`PLATFORMS`]); leer = alle.
+    pub platform: String,
     /// Spalte: title, year, publisher, genre, format, locations, `p:<plugin>/<spalte>` für eine
     /// Plugin-Spalte (sonst title).
     pub sort: String,
@@ -840,6 +1171,7 @@ pub fn search_with(conn: &Connection, s: &Search) -> Result<Vec<GameRow>> {
                                               OR instr(',' || m.requires || ',', ',ultimate_audio,') > 0
                                               OR instr(',' || m.requires || ',', ',upic,') > 0))
                                          OR (?17 = 'reu' AND instr(',' || m.requires, ',reu') > 0))))
+           AND (?18 = '' OR c.platform = ?18)
          GROUP BY c.sha1
          HAVING (?5 = 0 OR COUNT(*) > 1)
          ORDER BY ({sort} IS NULL OR {sort} = ''), {sort} COLLATE NOCASE {dir}, 2 COLLATE NOCASE, c.format
@@ -866,7 +1198,8 @@ pub fn search_with(conn: &Connection, s: &Search) -> Result<Vec<GameRow>> {
             s.kind,
             pv_plugin,
             pv_key,
-            s.requires
+            s.requires,
+            s.platform
         ],
         game_row,
     )?;
@@ -961,21 +1294,23 @@ fn group_members(conn: &Connection, rows: &[GameRow]) -> Result<Vec<GameRow>> {
     if ids.is_empty() && folders.is_empty() {
         return Ok(Vec::new());
     }
-    let marks = |n: usize| vec!["?"; n].join(",");
+    // Als JSON-Listen statt einzelner Platzhalter: SQLite erlaubt höchstens 32 766 Parameter, große
+    // Bibliotheken haben mehr Spiele und Ordner.
     let sql = format!(
-        "{ROW_SELECT} WHERE c.sha1 IN (SELECT sha1 FROM metadata WHERE status = 'ok' AND game_id IN ({}))
-                              OR c.sha1 IN (SELECT sha1 FROM files WHERE folder IN ({})) GROUP BY c.sha1",
-        if ids.is_empty() { "NULL".into() } else { marks(ids.len()) },
-        if folders.is_empty() { "NULL".into() } else { marks(folders.len()) },
+        "{ROW_SELECT} WHERE c.sha1 IN (SELECT sha1 FROM metadata WHERE status = 'ok'
+                                         AND game_id IN (SELECT value FROM json_each(?1)))
+                              OR c.sha1 IN (SELECT sha1 FROM files
+                                         WHERE folder IN (SELECT value FROM json_each(?2))) GROUP BY c.sha1"
     );
     let mut st = conn.prepare(&sql)?;
-    let params: Vec<&dyn rusqlite::ToSql> = ids
-        .iter()
-        .chain(folders.iter())
-        .map(|v| v as &dyn rusqlite::ToSql)
-        .collect();
     let out = st
-        .query_map(params.as_slice(), game_row)?
+        .query_map(
+            params![
+                serde_json::to_string(&ids)?,
+                serde_json::to_string(&folders)?
+            ],
+            game_row,
+        )?
         .collect::<rusqlite::Result<_>>()?;
     Ok(out)
 }
@@ -1049,14 +1384,14 @@ fn mark_folder_sets(conn: &Connection, rows: &mut [GameRow]) -> Result<()> {
         .collect();
     wanted.sort_unstable();
     wanted.dedup();
-    let mut st = conn.prepare(&format!(
-        "SELECT folder, COUNT(DISTINCT sha1) FROM files WHERE folder IN ({}) GROUP BY folder",
-        vec!["?"; wanted.len()].join(",")
-    ))?;
-    let params: Vec<&dyn rusqlite::ToSql> =
-        wanted.iter().map(|v| v as &dyn rusqlite::ToSql).collect();
+    let mut st = conn.prepare(
+        "SELECT folder, COUNT(DISTINCT sha1) FROM files
+         WHERE folder IN (SELECT value FROM json_each(?1)) GROUP BY folder",
+    )?;
     let sizes: HashMap<String, i64> = st
-        .query_map(params.as_slice(), |r| Ok((r.get(0)?, r.get(1)?)))?
+        .query_map([serde_json::to_string(&wanted)?], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })?
         .collect::<rusqlite::Result<_>>()?;
     let marks: Vec<(usize, String, String)> = cand
         .into_iter()
@@ -1095,11 +1430,11 @@ fn group_rows(rows: Vec<GameRow>) -> Vec<GameRow> {
     use std::collections::HashMap;
     // Titel → Spielnummer, damit Fassungen ohne Abruf zu abgerufenen finden.
     // Zwei Spielnummern unter einem Titel: nicht über den Titel zuordnen.
-    let mut by_title: HashMap<String, Option<String>> = HashMap::new();
+    let mut by_title: HashMap<(String, String), Option<String>> = HashMap::new();
     for r in rows.iter().filter(|r| r.game_id.is_some() && !r.ungrouped) {
         if let Some(t) = title_key(&r.title) {
             by_title
-                .entry(t)
+                .entry((r.platform.clone(), t))
                 .and_modify(|g| {
                     if g.as_ref() != r.game_id.as_ref() {
                         *g = None;
@@ -1109,21 +1444,28 @@ fn group_rows(rows: Vec<GameRow>) -> Vec<GameRow> {
         }
     }
     // Ordner-Diskettenreihen halten zusammen; kennt ScreenScraper eine Disk, zählt deren Spielnummer.
-    let mut by_set: HashMap<String, Option<String>> = HashMap::new();
+    let mut by_set: HashMap<(String, String), Option<String>> = HashMap::new();
     for r in rows.iter().filter(|r| !r.ungrouped) {
         if let Some(set) = r.disk_set.as_deref().filter(|s| s.starts_with("dir:")) {
-            let e = by_set.entry(set.to_string()).or_default();
+            let e = by_set
+                .entry((r.platform.clone(), set.to_string()))
+                .or_default();
             if e.is_none() {
                 e.clone_from(&r.game_id);
             }
         }
     }
-    let key = |r: &GameRow| -> String {
+    // Gleichnamige Spiele verschiedener Rechner bleiben getrennt.
+    let group = |r: &GameRow| -> String {
         if r.ungrouped {
             return format!("sha:{}", r.sha1);
         }
         if let Some(set) = r.disk_set.as_deref().filter(|s| s.starts_with("dir:")) {
-            return match by_set.get(set).cloned().flatten() {
+            return match by_set
+                .get(&(r.platform.clone(), set.to_string()))
+                .cloned()
+                .flatten()
+            {
                 Some(g) => format!("ss:{g}"),
                 None => format!("set:{set}"),
             };
@@ -1132,13 +1474,14 @@ fn group_rows(rows: Vec<GameRow>) -> Vec<GameRow> {
             return format!("ss:{g}");
         }
         match title_key(&r.title) {
-            Some(t) => match by_title.get(&t) {
+            Some(t) => match by_title.get(&(r.platform.clone(), t.clone())) {
                 Some(Some(g)) => format!("ss:{g}"),
                 _ => format!("t:{t}"),
             },
             None => format!("sha:{}", r.sha1),
         }
     };
+    let key = |r: &GameRow| format!("{}|{}", r.platform, group(r));
     let mut order: Vec<String> = Vec::new();
     let mut members: HashMap<String, Vec<GameRow>> = HashMap::new();
     for r in rows {
@@ -1286,8 +1629,14 @@ pub fn export_csv(conn: &Connection, search: &Search) -> Result<(String, usize)>
     } else {
         "\u{feff}Titel;Jahr;Herausgeber;Genre;Format;Name im Abbild;Technik;Orte;Speicherorte;SHA-1\r\n"
     });
+    // Spalte „System“ am Ende, nur wenn es etwas zu unterscheiden gibt (reine C64-Listen bleiben, wie sie waren).
+    let with_platform = rows.iter().any(|r| r.platform != DEFAULT_PLATFORM);
+    if with_platform {
+        out.truncate(out.len() - 2);
+        out.push_str(";System\r\n");
+    }
     for r in &rows {
-        let fields = [
+        let mut fields = vec![
             r.title.clone(),
             r.year.clone().unwrap_or_default(),
             r.publisher.clone().unwrap_or_default(),
@@ -1303,6 +1652,9 @@ pub fn export_csv(conn: &Connection, search: &Search) -> Result<(String, usize)>
             places.get(&r.sha1).cloned().unwrap_or_default(),
             r.sha1.clone(),
         ];
+        if with_platform {
+            fields.push(platform(&r.platform).name.to_string());
+        }
         out.push_str(
             &fields
                 .iter()
@@ -1337,6 +1689,11 @@ pub struct Details {
     pub meta: Option<Meta>,
     /// (Bildart, Dateiname im Bilderordner)
     pub media: Vec<(String, String)>,
+    /// Angabe des Nutzers zu Rechner und Modell (leer = automatisch); was gilt, steht in `row`.
+    pub platform_choice: String,
+    pub model_choice: String,
+    /// Vorgeschlagenes Modell dieses Spiels (VC20: Speicherstufe), soweit bekannt.
+    pub model_auto: Option<&'static str>,
 }
 
 /// Herkunft eines Gemeinschaftseintrags (Feld `history` im Austauschformat; trägt der Breadbin-Server beim
@@ -1459,7 +1816,18 @@ pub fn details(conn: &Connection, sha1: &str) -> Result<Details> {
             })
         })?
         .collect::<Result<_, _>>()?;
-    Ok(Details {
+    let (platform_choice, model_choice) = conn
+        .query_row(
+            "SELECT platform, model FROM platform_choice WHERE sha1 = ?",
+            [sha1],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?
+        .unwrap_or_default();
+    let mut d = Details {
+        platform_choice,
+        model_choice,
+        model_auto: None,
         row,
         md5,
         crc32,
@@ -1467,7 +1835,11 @@ pub fn details(conn: &Connection, sha1: &str) -> Result<Details> {
         locations,
         meta,
         media,
-    })
+    };
+    if d.row.platform == "vc20" {
+        d.model_auto = crate::vc20::auto_memory(&d).map(crate::vc20::Memory::key);
+    }
+    Ok(d)
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1479,6 +1851,8 @@ pub struct Stats {
     pub with_meta: i64,
     /// Bei ScreenScraper nicht gefunden oder als falsch markiert.
     pub not_found: i64,
+    /// Rechner in der Bibliothek (siehe [`platforms_in_use`]).
+    pub platforms: Vec<&'static str>,
 }
 
 pub fn stats(conn: &Connection) -> Result<Stats> {
@@ -1501,6 +1875,7 @@ pub fn stats(conn: &Connection) -> Result<Stats> {
         by_format,
         with_meta,
         not_found,
+        platforms: platforms_in_use(conn)?,
     })
 }
 
@@ -1528,6 +1903,8 @@ pub struct CollectionStats {
     /// Häufigste Genres und Herausgeber (höchstens 12).
     pub top_genres: Vec<(String, i64)>,
     pub top_publishers: Vec<(String, i64)>,
+    /// Rechner (Anzeigename) → Inhalte; leer, solange alles C64 ist.
+    pub by_platform: Vec<(String, i64)>,
 }
 
 pub fn collection_stats(conn: &Connection) -> Result<CollectionStats> {
@@ -1609,6 +1986,16 @@ pub fn collection_stats(conn: &Connection) -> Result<CollectionStats> {
         v.truncate(12);
         v
     };
+    let by_platform: Vec<(String, i64)> = conn
+        .prepare("SELECT platform, COUNT(*) FROM contents GROUP BY platform ORDER BY 2 DESC")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    if by_platform.iter().any(|(p, _)| p != DEFAULT_PLATFORM) {
+        s.by_platform = by_platform
+            .into_iter()
+            .map(|(p, n)| (platform(&p).name.to_string(), n))
+            .collect();
+    }
     s.by_decade = decades.into_iter().collect();
     s.top_genres = top(genres);
     s.top_publishers = top(publishers);
@@ -1994,6 +2381,40 @@ mod tests {
         ] {
             assert!(!scene_file(f), "{f}");
         }
+    }
+
+    #[test]
+    fn suche_mit_sehr_vielen_treffern() {
+        // Mehr Ordner, als SQLite Parameter in einer Abfrage erlaubt (32 766).
+        let conn = open_in_memory().unwrap();
+        conn.execute_batch(
+            "INSERT INTO sources(id, kind, label, location) VALUES (1, 'folder', 'x', '/x');
+             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 33000)
+             INSERT INTO contents(sha1, md5, crc32, format, size) SELECT 's' || i, '', '', 'D64', 1 FROM n;
+             INSERT INTO files(source_id, path, member, sha1, title, fsize, fmtime, seen)
+             SELECT 1, 'o' || sha1 || '/spiel a.d64', '', sha1, 'Spiel ' || sha1, 1, 1, 1 FROM contents;",
+        )
+        .unwrap();
+        let hits = search_with(
+            &conn,
+            &Search {
+                query: "spiel".into(),
+                group: true,
+                limit: 50,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(hits.len(), 50);
+    }
+
+    #[test]
+    fn zwischendaten_bleiben_im_arbeitsspeicher() {
+        let conn = open_in_memory().unwrap();
+        let store: i64 = conn
+            .query_row("PRAGMA temp_store", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(store, 2);
     }
 
     #[test]
@@ -2793,5 +3214,174 @@ mod tests {
             ["A", "B", "C"]
         );
         assert!(rows.iter().any(|r| r.sha1 == "x" && r.disk.is_none()));
+    }
+
+    /// Quelle mit Dateien gleichen Namens für verschiedene Rechner: (Datenbank, C64-Quelle, C16-Quelle).
+    fn two_systems(dir: &Path) -> (Connection, i64, i64) {
+        let conn = open(&dir.join("spiele.sqlite")).unwrap();
+        let mut ids = Vec::new();
+        for (name, b) in [("c64", 1u8), ("c16", 2)] {
+            let folder = dir.join(name);
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join("Archon.prg"), [0x01, 0x10, b]).unwrap();
+            let id = add_local_source(&conn, &folder).unwrap();
+            set_source_platform(&conn, id, name).unwrap();
+            ids.push(id);
+        }
+        for id in &ids {
+            rescan(&conn, *id);
+        }
+        (conn, ids[0], ids[1])
+    }
+
+    fn rescan(conn: &Connection, id: i64) {
+        let no = std::sync::atomic::AtomicBool::new(false);
+        crate::scan::scan_local(conn, id, &no, &mut |_| {}).unwrap();
+    }
+
+    #[test]
+    fn plattform_je_quelle_und_spiel() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, c64, c16) = two_systems(dir.path());
+        let find = |platform: &str| {
+            search_with(
+                &conn,
+                &Search {
+                    platform: platform.into(),
+                    group: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+        };
+        assert_eq!(platforms_in_use(&conn).unwrap(), ["c64", "c16"]);
+        // Gleicher Titel, anderer Rechner: nie eine Zeile.
+        assert_eq!(find("").len(), 2);
+        let (a, b) = (find("c64").remove(0), find("c16").remove(0));
+        assert_eq!((a.variants.len(), b.variants.len()), (1, 1));
+        // $1001 ist beim C16 üblich, beim C64 nicht.
+        assert_eq!(a.detail.as_deref(), Some("Ladeadresse $1001"));
+        assert_eq!(b.detail, None);
+
+        // Angabe des Nutzers geht vor und übersteht Verschwinden und Neuscan.
+        let sha1s = [b.sha1.clone()];
+        set_platform_choice(&conn, &sha1s, Some("c64"), None).unwrap();
+        assert_eq!(platform_of(&conn, &b.sha1).unwrap().id, "c64");
+        let file = dir.path().join("c16/Archon.prg");
+        let data = std::fs::read(&file).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        rescan(&conn, c16);
+        assert!(rows_for(&conn, &sha1s).unwrap().is_empty());
+        std::fs::write(&file, data).unwrap();
+        rescan(&conn, c16);
+        assert_eq!(platform_of(&conn, &b.sha1).unwrap().id, "c64");
+        assert_eq!(details(&conn, &b.sha1).unwrap().platform_choice, "c64");
+        // Wieder automatisch: die Quelle zählt. Ein Modell gilt nur bei seiner Plattform.
+        set_platform_choice(&conn, &sha1s, Some(""), Some("c16")).unwrap();
+        let row = details(&conn, &b.sha1).unwrap().row;
+        assert_eq!((row.platform.as_str(), row.model.as_str()), ("c16", "c16"));
+        set_source_platform(&conn, c16, "c64").unwrap();
+        let row = details(&conn, &b.sha1).unwrap().row;
+        assert_eq!((row.platform.as_str(), row.model.as_str()), ("c64", ""));
+        assert_eq!(platforms_in_use(&conn).unwrap(), ["c64"]);
+        assert!(set_source_platform(&conn, c64, "atari").is_err());
+        assert!(set_platform_choice(&conn, &sha1s, Some("atari"), None).is_err());
+    }
+
+    #[test]
+    fn plattformwechsel_verwirft_nur_automatisches() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _, c16) = two_systems(dir.path());
+        let sha1 = search_with(
+            &conn,
+            &Search {
+                platform: "c16".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap()[0]
+            .sha1
+            .clone();
+        for (provider, bleibt) in [
+            ("screenscraper:name", false),
+            ("screenscraper:manual", true),
+            ("own", true),
+            ("shared", true),
+        ] {
+            conn.execute(
+                "INSERT OR REPLACE INTO metadata(sha1, provider, status, title, fetched_at) VALUES(?, ?, 'ok', 'X', 0)",
+                [&sha1, provider],
+            )
+            .unwrap();
+            set_source_platform(&conn, c16, "c64").unwrap();
+            assert_eq!(
+                details(&conn, &sha1).unwrap().meta.is_some(),
+                bleibt,
+                "{provider}"
+            );
+            set_source_platform(&conn, c16, "c16").unwrap();
+        }
+    }
+
+    #[test]
+    fn kopfkennung_geht_vor_quelle() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = open(&dir.path().join("spiele.sqlite")).unwrap();
+        let folder = dir.path().join("gemischt");
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut crt = crate::formats::testdata::crt("MORIA8", 0);
+        std::fs::write(folder.join("c64.crt"), &crt).unwrap();
+        crt[..16].copy_from_slice(b"PLUS4 CARTRIDGE ");
+        std::fs::write(folder.join("plus4.crt"), &crt).unwrap();
+        let id = add_local_source(&conn, &folder).unwrap();
+        rescan(&conn, id);
+        let of = |q: &str| search(&conn, q, None, 10).unwrap()[0].platform.clone();
+        assert_eq!((of("c64").as_str(), of("plus4").as_str()), ("c64", "c16"));
+        set_source_platform(&conn, id, "c16").unwrap();
+        assert_eq!((of("c64").as_str(), of("plus4").as_str()), ("c64", "c16"));
+    }
+
+    #[test]
+    fn version_1_wird_gesichert_und_umgestellt() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("spiele.sqlite");
+        let keep = dir.path().join("spiele.vor-version-2.sqlite");
+        let folder = dir.path().join("alt");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("Archon.prg"), [0x01, 0x08, 1]).unwrap();
+        let mut crt = crate::formats::testdata::crt("MORIA8", 0);
+        crt[..16].copy_from_slice(b"PLUS4 CARTRIDGE ");
+        std::fs::write(folder.join("moria8.crt"), &crt).unwrap();
+        let id = {
+            let conn = open(&path).unwrap();
+            let id = add_local_source(&conn, &folder).unwrap();
+            rescan(&conn, id);
+            assert!(!keep.exists(), "neue Bibliothek: nichts zu sichern");
+            // Stand vor dieser Fassung nachstellen.
+            conn.execute_batch(
+                "DROP TABLE platform_choice;
+                 ALTER TABLE contents DROP COLUMN model;
+                 ALTER TABLE contents DROP COLUMN detected;
+                 UPDATE contents SET platform = 'c64';
+                 UPDATE contents SET detail = 'CRT: Datei beschädigt oder unbekannter Aufbau' WHERE format = 'CRT';
+                 PRAGMA user_version = 1;",
+            )
+            .unwrap();
+            id
+        };
+        let conn = open(&path).unwrap();
+        assert_eq!(schema_version(&conn).unwrap(), SCHEMA_VERSION);
+        assert_eq!(platforms_in_use(&conn).unwrap(), ["c64"]);
+        let old = Connection::open(&keep).unwrap();
+        assert_eq!(schema_version(&old).unwrap(), 1);
+        let n: i64 = old
+            .query_row("SELECT COUNT(*) FROM contents", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 2);
+        // Das bisher unlesbare Modul liest der nächste Scan neu, auch wenn die Datei unverändert ist.
+        rescan(&conn, id);
+        let row = &search(&conn, "moria8", None, 10).unwrap()[0];
+        assert_eq!(row.platform, "c16");
+        assert_eq!(row.detail.as_deref(), Some("Plus/4, 9 KB"));
     }
 }

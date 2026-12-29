@@ -120,6 +120,8 @@ pub struct ScraperSettings {
     update_check: bool,
     /// Gemeinschaftsdaten beim Start selbst aktualisieren (höchstens einmal pro Woche).
     community_auto: bool,
+    /// Systeme, deren Gemeinschaftsdaten geladen werden (Voreinstellung C64).
+    community_systems: Vec<&'static str>,
     /// Nach dem Start ein Titelbild aufnehmen, wenn das Spiel noch keines hat (Standard aus).
     auto_title: bool,
     /// Sekunden zwischen Start und Aufnahme.
@@ -127,11 +129,15 @@ pub struct ScraperSettings {
     /// Emulatoren auf dem Rechner (Programm, Aufrufzeile mit `{file}` = Spieldatei; leer = Vorgabe).
     emulators: Vec<EmuInfo>,
     default_emulator_args: &'static str,
+    /// Ordner mit Kickstart-ROMs für Amiga-Spiele (leer = der Emulator nimmt seine eigenen).
+    kickstart_dir: String,
     softname: &'static str,
 }
 
 #[derive(Serialize)]
 pub struct EmuInfo {
+    /// Rechner, deren Spiele er starten kann.
+    platforms: Vec<&'static str>,
     path: String,
     args: String,
     /// Anzeigename („x64sc“, „denise“), Familie für die Optionen je Spiel und Vorgabe-Aufruf.
@@ -165,11 +171,15 @@ pub struct ScraperSettingsInput {
     #[serde(default)]
     community_auto: Option<bool>,
     #[serde(default)]
+    community_systems: Option<Vec<String>>,
+    #[serde(default)]
     auto_title: Option<bool>,
     #[serde(default)]
     auto_title_delay: Option<i64>,
     #[serde(default)]
     emulators: Option<Vec<emulator::Emulator>>,
+    #[serde(default)]
+    kickstart_dir: Option<String>,
 }
 
 /// Wartezeit für das automatische Titelbild: Standard 25 s, erlaubt 5–180 s.
@@ -249,6 +259,11 @@ fn language(state: &AppState) -> String {
 pub fn get_scraper_settings(state: State<AppState>) -> ScraperSettings {
     let user = setting(&state, "screenscraper.user");
     let emulators = emulator::list(&state.conn.lock().unwrap());
+    let kickstart_dir = db::get_setting(&state.conn.lock().unwrap(), emulator::KICKSTART_DIR)
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let community_systems = share::community_systems(&state.conn.lock().unwrap());
     // Die Sperre je Wert für sich nehmen und freigeben: Ein Wächter in einem Ausdruck lebt bis zu
     // dessen Ende, eine zweite Sperre darin hängt sich auf.
     let (keep_awake, prefer_shared, update_check, community_auto, auto_title, auto_title_delay) = {
@@ -293,11 +308,13 @@ pub fn get_scraper_settings(state: State<AppState>) -> ScraperSettings {
         default_submit_url: share::DEFAULT_SUBMIT_URL,
         update_check,
         community_auto,
+        community_systems,
         auto_title,
         auto_title_delay,
         emulators: emulators
             .into_iter()
             .map(|e| EmuInfo {
+                platforms: emulator::platforms(&e.path),
                 name: emulator::display_name(&e.path),
                 family: emulator::family(&e.path),
                 default_args: emulator::default_args(&e.path),
@@ -306,6 +323,7 @@ pub fn get_scraper_settings(state: State<AppState>) -> ScraperSettings {
             })
             .collect(),
         default_emulator_args: breadbin_core::emulator::DEFAULT_ARGS,
+        kickstart_dir,
         softname: SOFTNAME,
     }
 }
@@ -393,8 +411,14 @@ pub fn save_scraper_settings(state: State<AppState>, input: ScraperSettingsInput
     if let Some(n) = input.auto_title_delay {
         db::set_setting(&conn, "auto_title_delay", &n.clamp(5, 180).to_string()).map_err(err)?;
     }
+    if let Some(list) = input.community_systems {
+        share::save_community_systems(&conn, &list).map_err(err)?;
+    }
     if let Some(list) = input.emulators {
         emulator::save_list(&conn, &list).map_err(err)?;
+    }
+    if let Some(dir) = input.kickstart_dir {
+        db::set_setting(&conn, emulator::KICKSTART_DIR, dir.trim()).map_err(err)?;
     }
     if let Some(src) = input
         .preferred_source
@@ -614,7 +638,12 @@ impl From<Game> for GameHit {
 
 /// Sucht Spiele bei ScreenScraper; nur Ziffern = Spielnummer.
 #[tauri::command]
-pub async fn search_games(app: AppHandle, query: String) -> CmdResult<Vec<GameHit>> {
+pub async fn search_games(
+    app: AppHandle,
+    query: String,
+    platform: Option<String>,
+) -> CmdResult<Vec<GameHit>> {
+    let system = db::platform(platform.as_deref().unwrap_or_default()).screenscraper;
     let state = app.state::<AppState>();
     let (creds, lang) = (credentials(&state)?, language(&state));
     let query = query.trim().to_string();
@@ -624,12 +653,12 @@ pub async fn search_games(app: AppHandle, query: String) -> CmdResult<Vec<GameHi
     tauri::async_runtime::spawn_blocking(move || {
         let mut client = Client::new(creds, SOFTNAME);
         let games = if query.chars().all(|c| c.is_ascii_digit()) {
-            match client.game_by_id(&query, &lang).map_err(err)? {
+            match client.game_by_id(&query, &lang, system).map_err(err)? {
                 Lookup::Found(g) => vec![*g],
                 Lookup::NotFound => Vec::new(),
             }
         } else {
-            client.search_name(&query, &lang).map_err(err)?
+            client.search_name(&query, &lang, system).map_err(err)?
         };
         Ok(games.into_iter().map(GameHit::from).collect())
     })
@@ -650,7 +679,13 @@ pub async fn assign_game(
     let (db_path, media_dir) = (state.db_path.clone(), state.media_dir.clone());
     tauri::async_runtime::spawn_blocking(move || {
         let mut client = Client::new(creds, SOFTNAME);
-        let game = match client.game_by_id(&game_id, &lang).map_err(err)? {
+        let conn = db::open(&db_path).map_err(err)?;
+        let system = match sha1s.first() {
+            Some(s) => db::platform_of(&conn, s).map_err(err)?,
+            None => db::platform(""),
+        }
+        .screenscraper;
+        let game = match client.game_by_id(&game_id, &lang, system).map_err(err)? {
             Lookup::Found(g) => *g,
             Lookup::NotFound => {
                 return Err(tr!(
@@ -659,7 +694,6 @@ pub async fn assign_game(
                 ));
             }
         };
-        let conn = db::open(&db_path).map_err(err)?;
         metadata::assign(&conn, &mut client, &sha1s, &game, &media_dir).map_err(err)
     })
     .await
@@ -774,12 +808,17 @@ pub struct GameNow {
 }
 
 #[tauri::command]
-pub async fn game_now(app: AppHandle, game_id: String) -> CmdResult<GameNow> {
+pub async fn game_now(
+    app: AppHandle,
+    game_id: String,
+    platform: Option<String>,
+) -> CmdResult<GameNow> {
+    let system = db::platform(platform.as_deref().unwrap_or_default()).screenscraper;
     let state = app.state::<AppState>();
     let (creds, lang) = (credentials(&state)?, language(&state));
     tauri::async_runtime::spawn_blocking(move || {
         match Client::new(creds, SOFTNAME)
-            .game_by_id(&game_id, &lang)
+            .game_by_id(&game_id, &lang, system)
             .map_err(err)?
         {
             Lookup::Found(g) => {

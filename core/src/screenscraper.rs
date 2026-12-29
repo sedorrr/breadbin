@@ -19,7 +19,6 @@ use std::time::{Duration, Instant};
 
 const BASE: &str = "https://api.screenscraper.fr/api2";
 /// Systemkennung des Commodore 64 bei ScreenScraper.
-pub const SYSTEM_C64: u32 = 66;
 /// Abstand zwischen zwei Anfragen, wie von ScreenScraper erbeten.
 /// Kürzere Suchbegriffe lehnt `jeuRecherche.php` ab („Erreur : informations obligatoires manquantes !“).
 pub const MIN_SEARCH_CHARS: usize = 3;
@@ -130,6 +129,8 @@ pub struct Game {
 /// Was zu einer Datei bekannt ist, um sie nachzuschlagen.
 #[derive(Debug, Clone)]
 pub struct RomQuery {
+    /// Systemnummer bei ScreenScraper (siehe [`crate::db::Platform`]).
+    pub system: u32,
     pub file_name: String,
     /// Titel aus dem Dateinamen, für die Suche über den Namen.
     pub title: String,
@@ -276,7 +277,7 @@ impl Client {
 
     pub fn game_info(&mut self, rom: &RomQuery, lang: &str) -> Result<Lookup> {
         let params = [
-            ("systemeid", SYSTEM_C64.to_string()),
+            ("systemeid", rom.system.to_string()),
             ("romtype", "rom".to_string()),
             ("romnom", rom.file_name.clone()),
             ("romtaille", rom.size.to_string()),
@@ -300,9 +301,9 @@ impl Client {
     }
 
     /// Vollständige Angaben zu einer Spielnummer (nach einer Namenssuche).
-    pub fn game_by_id(&mut self, id: &str, lang: &str) -> Result<Lookup> {
+    pub fn game_by_id(&mut self, id: &str, lang: &str, system: u32) -> Result<Lookup> {
         let params = [
-            ("systemeid", SYSTEM_C64.to_string()),
+            ("systemeid", system.to_string()),
             ("gameid", id.to_string()),
         ];
         let (status, body) = self.get("jeuInfos.php", &params)?;
@@ -337,7 +338,7 @@ impl Client {
         Ok(parse_choices(&parse_json(&body)?["response"]))
     }
 
-    pub fn search_name(&mut self, name: &str, lang: &str) -> Result<Vec<Game>> {
+    pub fn search_name(&mut self, name: &str, lang: &str, system: u32) -> Result<Vec<Game>> {
         anyhow::ensure!(
             name.trim().chars().count() >= MIN_SEARCH_CHARS,
             tr!(
@@ -347,7 +348,7 @@ impl Client {
             )
         );
         let params = [
-            ("systemeid", SYSTEM_C64.to_string()),
+            ("systemeid", system.to_string()),
             ("recherche", name.to_string()),
         ];
         let (status, body) = self.get("jeuRecherche.php", &params)?;
@@ -1356,6 +1357,7 @@ mod tests {
         assert!(format!("{:#}", parse_json("<p>Kaputt</p>").unwrap_err()).contains("Kaputt"));
         // Treffer prüfen: passt eine gelieferte Prüfsumme zur Datei?
         let q = RomQuery {
+            system: 66,
             file_name: "warlock.prg".into(),
             title: "warlock".into(),
             size: 1,

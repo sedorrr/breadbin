@@ -50,7 +50,8 @@ GitHub Repositorys herunter); Breadbin findet `breadbin-share.json` auch eine Eb
 | `kind` | nein | Art (seit 0.9.5): `demo`, `intro`, `music`, `diskmag`, `tool`, `graphics`; fehlt bei Spielen (`game` gilt als fehlend). Ältere Fassungen überlesen das Feld und zeigen den Eintrag als Spiel. Cracktros werden nicht aufgenommen |
 | `group`, `party` | nein | bei anderen Arten als Spielen: Gruppe bzw. Party (Text); Mitwirkende stehen in `developer`, z. B. `Code: …, Grafik: …, Musik: …` |
 | `place` | nein | Platzierung auf der Party, ganze Zahl 1–999 |
-| `platform` | nein | Plattform (vorbereitet seit 0.9.9); fehlt beim C64. Andere Werte (geplant u. a. Amiga, C16/Plus/4, VC20) nimmt erst eine Fassung an, die sie kennt; sie kommen in eigene Dateien `breadbin-db-<plattform>.zip`, nie in `breadbin-db.zip` |
+| `platform` | nein | Plattform: fehlt beim C64, `c16` = C16/C116/Plus/4, `vc20` = VC20, `amiga` = Amiga (seit 0.10.0). Unbekannte Werte lehnt eine Fassung ab. Andere Plattformen kommen in eigene Dateien `breadbin-db-<plattform>.zip` (z. B. `breadbin-db-c16.zip`), nie in `breadbin-db.zip` |
+| `model` | nein | Modell der Plattform, nur wenn es nicht die Vorgabe ist; bei `c16`: `plus4` (Vorgabe) oder `c16`; bei `vc20` die Speicherstufe: `3k`, `8k`, `16k`, `24k`, `32k`, `35k` (ohne Angabe schlägt Breadbin sie vor) |
 | `requires` | nein | Zusatzhardware (seit 0.9.10), Liste aus `ultimate` (läuft nur auf dem Ultimate, aus anderen Gründen, z. B. Ultimate-DOS), `ultimate_audio`, `upic`, `reu`, `reu16m` (REU mit 16 MB, schließt `reu` ein); fehlt, wenn nichts nötig ist. Ältere Fassungen überlesen das Feld, unbekannte Werte überliest die App |
 
 `genres` und `players` gelten nur für Spiele.
@@ -111,9 +112,10 @@ only by the Breadbin server when importing a contribution – values sent along 
 it is not part of the fingerprint), `kind` (since 0.9.5: `demo`, `intro`, `music`, `diskmag`, `tool`, `graphics`;
 absent for games, `game` counts as absent; older versions ignore it and show the entry as a game; cracktros are not
 included), `group` and `party` (text, for kinds other than games; credits go into `developer`, e.g. `Code: …,
-graphics: …, music: …`), `place` (party placing, whole number 1–999), `platform` (prepared since 0.9.9; absent for the C64 – other values,
-planned among others Amiga, C16/Plus/4, VIC-20, are only accepted by a version that knows them and go into separate
-files `breadbin-db-<platform>.zip`, never into `breadbin-db.zip`), `requires` (since 0.9.10: extra hardware, a list of
+graphics: …, music: …`), `place` (party placing, whole number 1–999), `platform` (absent for the C64, `c16` = C16/C116/Plus/4, `vc20` = VIC-20, `amiga` = Amiga, since 0.10.0; unknown
+values are refused; other platforms go into separate files
+`breadbin-db-<platform>.zip`, never into `breadbin-db.zip`), `model` (only if not the default; for `c16`: `plus4`
+(default) or `c16`), `requires` (since 0.9.10: extra hardware, a list of
 `ultimate` (runs only on the Ultimate for other reasons, e.g. Ultimate DOS), `ultimate_audio`, `upic`, `reu`, `reu16m`
 (16 MB REU, implies `reu`); absent when nothing is needed; the app skips unknown values). `genres` and `players` only apply to games.
 

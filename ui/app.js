@@ -1,4 +1,4 @@
-// Oberfläche von Breadbin (C64 Game Library). Spricht über Tauri-Befehle mit dem Rust-Teil.
+// Oberfläche von Breadbin (Commodore Game Library). Spricht über Tauri-Befehle mit dem Rust-Teil.
 "use strict";
 
 const { invoke } = window.__TAURI__.core;
@@ -2009,7 +2009,34 @@ async function loadScraperSettings() {
   $("#btn-scrape-all").disabled = !ready || scraping || scanning;
 }
 
-function openSettings() {
+// Tabs der Einstellungen; der zuletzt benutzte bleibt, bis Breadbin beendet wird.
+let settingsTab = "general";
+function showSettingsTab(name) {
+  settingsTab = name;
+  for (const b of $("#settings").querySelectorAll("[data-tab]")) {
+    const on = b.dataset.tab === name;
+    b.setAttribute("aria-selected", String(on));
+    b.tabIndex = on ? 0 : -1;
+  }
+  for (const p of $("#settings").querySelectorAll("[data-panel]")) p.hidden = p.dataset.panel !== name;
+  $("#settings .tab-panels").scrollTop = 0;
+}
+$("#settings .tabs").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-tab]");
+  if (b) showSettingsTab(b.dataset.tab);
+});
+$("#settings .tabs").addEventListener("keydown", (ev) => {
+  const all = [...$("#settings").querySelectorAll("[data-tab]")];
+  const i = all.findIndex((b) => b.dataset.tab === settingsTab);
+  const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: all.length - 1 }[ev.key];
+  if (to === undefined) return;
+  ev.preventDefault();
+  const b = all[(to + all.length) % all.length];
+  showSettingsTab(b.dataset.tab);
+  b.focus();
+});
+
+function openSettings(tab = settingsTab) {
   const s = scraperSettings;
   $("#ss-user").value = s.user;
   $("#ss-password").value = "";
@@ -2046,6 +2073,7 @@ function openSettings() {
   $("#ss-softname").textContent = s.softname;
   setResult("", "");
   loadSidDocs().catch(() => { /* nur Anzeige */ });
+  showSettingsTab(tab);
   $("#settings").showModal();
 }
 
@@ -2097,7 +2125,7 @@ function showServerRows() {
 $("#community-src").addEventListener("change", showServerRows);
 $("#submit-src").addEventListener("change", showServerRows);
 
-$("#btn-settings").addEventListener("click", openSettings);
+$("#btn-settings").addEventListener("click", () => openSettings());
 
 // Emulatoren: eine Zeile je Programm (Programm, Aufruf, Entfernen); jeder erscheint in den Details als eigenes Ziel.
 const MAX_EMULATORS = 8;
@@ -2288,7 +2316,7 @@ $("#about-help").addEventListener("click", () => {
   $("#about-dialog").close();
   openHelp().catch(showError);
 });
-document.querySelectorAll(".open-settings").forEach((b) => b.addEventListener("click", openSettings));
+document.querySelectorAll(".open-settings").forEach((b) => b.addEventListener("click", () => openSettings(b.dataset.settingsTab)));
 $("#ss-show-password").addEventListener("change", (ev) => {
   $("#ss-password").type = ev.target.checked ? "text" : "password";
 });

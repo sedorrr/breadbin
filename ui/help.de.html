@@ -20,9 +20,10 @@
   <a href="#h-data">Deine Daten</a>
 </nav>
 
-<p>Breadbin erfasst deine C64-Spiele aus Ordnern, Netzlaufwerken und von den USB-Sticks deiner
-Ultimate-Geräte, zeigt, was wo liegt, holt Beschreibungen und Bilder und startet Spiele direkt auf
-einem Ultimate 64, einem C64 Ultimate oder einem 1541 Ultimate II+ – oder in einem Emulator wie VICE.</p>
+<p>Breadbin erfasst deine Spiele für C64, C16/Plus4, VC20 und Amiga aus Ordnern, Netzlaufwerken und von den USB-Sticks
+deiner Ultimate-Geräte, zeigt, was wo liegt, und holt Beschreibungen und Bilder. C64-Spiele starten direkt auf einem
+Ultimate 64, C64 Ultimate oder 1541 Ultimate II+, auf BMC64, BMX und TeensyROM; C16/Plus4 und VC20 auf BMC64. Im Emulator
+laufen alle vier Systeme.</p>
 
 <h3 id="h-start">Erste Schritte</h3>
 <ol>
@@ -183,7 +184,7 @@ sich anklicken. <b>„Im Netz suchen“</b> öffnet die Suche bei CSDb, GameBase
     diesem Gerät die Adresse des Ethernetports ein. Kommt trotzdem kein Bild an, blockiert womöglich eine Firewall
     die UDP-Pakete. BMX liefert sein Bild über die Remote API (auch per WLAN); den Rahmen
     schneidet Breadbin dort nach den üblichen VICE-Maßen ab (ungetestet).</li>
-  <li><b>Titelbild automatisch</b> (⚙ Einstellungen, Standard aus): Nach „Starten“ wartet die App die eingestellte
+  <li><b>Titelbild automatisch</b> (⚙ Einstellungen, Tab „Allgemein“, Standard aus): Nach „Starten“ wartet die App die eingestellte
     Zeit (Standard 25 Sekunden) und macht ein Bildschirmfoto als eigenes Titelbild – nur wenn das Spiel noch keines
     hat. Startest du vorher ein anderes Spiel auf demselben Gerät, gilt die Aufnahme für das neue. Zeigt das Bild
     noch einen Lader oder ein Intro, ersetze es in den Details.</li>
@@ -194,7 +195,7 @@ sich anklicken. <b>„Im Netz suchen“</b> öffnet die Suche bei CSDb, GameBase
   <li>Ohne Ultimate – oder zusätzlich – startet Breadbin Spiele in einem <b>Emulator auf dem Rechner</b>, etwa in
     <b>VICE</b> (kostenlos: <code>vice-emu.sourceforge.io</code>), <b>Denise</b> (kostenlos:
     <code>deniseemu.sourceforge.io</code>) oder <b>C64EMUL8R</b> (Preis frei wählbar:
-    <code>polytricity.itch.io/c64emul8r</code>). In ⚙ Einstellungen unter „Emulatoren“ findet
+    <code>polytricity.itch.io/c64emul8r</code>). In ⚙ Einstellungen im Tab „Emulatoren“ findet
     <b>„Emulatoren suchen“</b> die üblichen Orte: Suchpfad und Programmordner, unter Windows auch Downloads, Desktop,
     Dokumente und die Wurzel aller Laufwerke (z. B. <code>D:\GTK3VICE-3.9-win64</code> oder
     <code>C:\Emulatoren\WinVICE-3.1-x64</code>), unter Linux auch Flatpak und Snap. Liegt ein Emulator woanders, mit „Emulator hinzufügen“ und „Auswählen …“ das Programm <code>x64sc</code> wählen
@@ -275,7 +276,7 @@ sich anklicken. <b>„Im Netz suchen“</b> öffnet die Suche bei CSDb, GameBase
     Chips); die Suche findet auch Text aus der STIL. ☆ merkt Favoriten.</li>
   <li>Die Angaben kommen aus dem Kopf der SID-Datei. <b>Songlängen</b> (<code>Songlengths.md5</code>) und die <b>STIL</b>
     (<code>STIL.txt</code>, Kommentare und Titel einzelner Stücke) liest Breadbin aus einer gescannten HVSC selbst
-    (Ordner <code>DOCUMENTS</code>; die HVSC darf auch ein direkter Unterordner der Quelle sein). In ⚙ Einstellungen unter „SID-Musik“ lassen sich beide Dateien auch <b>von Hand
+    (Ordner <code>DOCUMENTS</code>; die HVSC darf auch ein direkter Unterordner der Quelle sein). In ⚙ Einstellungen im Tab „SID-Musik“ lassen sich beide Dateien auch <b>von Hand
     wählen</b> – das geht vor. Ist eine gewählte Datei gerade nicht erreichbar, bleiben die zuletzt eingelesenen Angaben.
     SIDs, die nicht aus der HVSC stammen (andere Prüfsumme), haben keine Länge.</li>
   <li><b>Abspielen</b> geht auf dem Ultimate mit dessen eigenem SID-Player (das Stück kommt in den Startordner,

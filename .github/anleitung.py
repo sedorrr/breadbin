@@ -62,7 +62,7 @@ PAGE = """<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Breadbin – Anleitung / Manual</title>
-<meta name="description" content="Anleitung zu Breadbin, der Spielebibliothek für den C64 – dieselbe Hilfe wie in der App. Manual for Breadbin, the C64 game library.">
+<meta name="description" content="Anleitung zu Breadbin, der Spielebibliothek für C64, C16/Plus4, VC20 und Amiga – dieselbe Hilfe wie in der App. Manual for Breadbin, the game library for C64, C16/Plus4, VIC-20 and Amiga.">
 <link rel="icon" href="../bilder/icon.png">
 <style>
   /* Gleiche Farbwelt wie die Startseite (Brotkasten-Beige / C64-Blau). Inhalt: ui/help.*.html, erzeugt von .github/anleitung.py */

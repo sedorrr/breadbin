@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Breadbin – C64 Game Library</title>
+  <title>Breadbin – Commodore Game Library</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <aside id="sidebar">
     <header class="brand">
       <img src="icon.png" alt="" width="36" height="36">
-      <h1>Breadbin <span class="tagline">C64 Game Library</span></h1>
+      <h1>Breadbin <span class="tagline">Commodore Game Library</span></h1>
       <button id="btn-help" class="icon-btn" title="Anleitung" aria-label="Anleitung">?</button>
       <button id="btn-about" class="icon-btn" title="Über Breadbin" aria-label="Über Breadbin">ⓘ</button>
       <button id="btn-settings" class="icon-btn" title="Einstellungen: Sprache, ScreenScraper-Zugang" aria-label="Einstellungen">⚙</button>
@@ -22,7 +22,7 @@
       <div class="section-body">
         <div class="progress" aria-hidden="true"><div class="bar" id="ss-bar"></div></div>
         <p id="ss-progress-text" class="meta"></p>
-        <p class="meta ss-state"><span id="scraper-state"></span> <button class="link open-settings" title="Zugang zu ScreenScraper einrichten">ScreenScraper-Zugang …</button></p>
+        <p class="meta ss-state"><span id="scraper-state"></span> <button class="link open-settings" data-settings-tab="screenscraper" title="Zugang zu ScreenScraper einrichten">ScreenScraper-Zugang …</button></p>
         <div class="stack" id="ss-buttons">
           <button id="btn-scrape-all" class="primary" title="Alle Einträge ohne Beschreibung bei ScreenScraper nachschlagen">Alle ohne Beschreibung holen</button>
           <button id="btn-scrape-list" title="Beschreibungen und Bilder für alle Einträge der aktuellen Trefferliste holen">Nur für die Trefferliste</button>
@@ -105,6 +105,15 @@
   <dialog id="settings">
     <form method="dialog" id="settings-form">
       <h3>Einstellungen</h3>
+      <div class="tabs" role="tablist" aria-label="Einstellungen">
+        <button type="button" role="tab" id="tab-general" data-tab="general" aria-controls="panel-general">Allgemein</button>
+        <button type="button" role="tab" id="tab-data" data-tab="data" aria-controls="panel-data">Angaben</button>
+        <button type="button" role="tab" id="tab-emulators" data-tab="emulators" aria-controls="panel-emulators">Emulatoren</button>
+        <button type="button" role="tab" id="tab-sid" data-tab="sid" aria-controls="panel-sid">SID-Musik</button>
+        <button type="button" role="tab" id="tab-screenscraper" data-tab="screenscraper" aria-controls="panel-screenscraper">ScreenScraper</button>
+      </div>
+      <div class="tab-panels">
+      <section role="tabpanel" id="panel-general" data-panel="general" aria-labelledby="tab-general" hidden>
       <label>Sprache der Oberfläche
         <select id="ui-language">
           <option value="auto">Automatisch (Systemsprache)</option>
@@ -122,6 +131,15 @@
       <p class="meta">Bei sehr großen Sammlungen oder langsamen Rechnern sucht „erst mit Enter“ nicht nach jedem Buchstaben.</p>
       <label class="inline"><input type="checkbox" id="keep-awake">
         Rechner während Scan und Abruf nicht einschlafen lassen (Bildschirm darf aus)</label>
+      <label class="inline"><input type="checkbox" id="update-check">
+        Beim Start nach neuen Breadbin-Fassungen sehen (8bitcavern.de)</label>
+      <h4>Titelbild</h4>
+      <label class="inline"><input type="checkbox" id="auto-title">
+        Nach dem Starten ein Titelbild aufnehmen, wenn das Spiel noch keines hat</label>
+      <label>Wartezeit bis zur Aufnahme in Sekunden <input type="number" id="auto-title-delay" min="5" max="180" step="5"></label>
+      <p class="meta">Nur Ultimate 64 und C64 Ultimate über Ethernet. Das Bild wird als eigenes Titelbild gespeichert und lässt sich in den Details ersetzen.</p>
+      </section>
+      <section role="tabpanel" id="panel-data" data-panel="data" aria-labelledby="tab-data" hidden>
       <label>Bevorzugte Quelle für Angaben
         <select id="preferred-source">
           <option value="community">Gemeinschaft (Austauschdateien)</option>
@@ -129,6 +147,7 @@
         </select>
       </label>
       <p class="meta">Selbst eingetragene Angaben gehen immer vor. Die bevorzugte Quelle ersetzt beim Einlesen bzw. Abrufen die andere; die andere füllt nur Lücken.</p>
+      <h4>Gemeinschaftsdaten</h4>
       <label>Gemeinschaftsdaten von
         <select id="community-src">
           <option value="std">Breadbin-Server (8bitcavern.de)</option>
@@ -140,6 +159,9 @@
         <legend>Gemeinschaftsdaten laden für</legend>
       </fieldset>
       <p class="meta">Jedes System hat eine eigene Datei; geladen wird nur, was hier angehakt ist. Fügst du Spiele eines weiteren Systems hinzu, kommt es von selbst dazu, solange du die Auswahl nicht änderst.</p>
+      <label class="inline"><input type="checkbox" id="community-auto">
+        Gemeinschaftsdaten beim Start selbst aktualisieren (höchstens einmal pro Woche)</label>
+      <h4>Beiträge</h4>
       <label>Beiträge einsenden an
         <select id="submit-src">
           <option value="std">Breadbin-Server (8bitcavern.de)</option>
@@ -148,26 +170,21 @@
         </select>
       </label>
       <label id="submit-url-row" hidden>Adresse für Beiträge <input id="submit-url" autocomplete="off" spellcheck="false" placeholder="https://…/beitrag.php"></label>
-      <label class="inline"><input type="checkbox" id="community-auto">
-        Gemeinschaftsdaten beim Start selbst aktualisieren (höchstens einmal pro Woche)</label>
-      <label class="inline"><input type="checkbox" id="update-check">
-        Beim Start nach neuen Breadbin-Fassungen sehen (8bitcavern.de)</label>
-      <label class="inline"><input type="checkbox" id="auto-title">
-        Nach dem Starten ein Titelbild aufnehmen, wenn das Spiel noch keines hat</label>
-      <label>Wartezeit bis zur Aufnahme in Sekunden <input type="number" id="auto-title-delay" min="5" max="180" step="5"></label>
-      <p class="meta">Nur Ultimate 64 und C64 Ultimate über Ethernet. Das Bild wird als eigenes Titelbild gespeichert und lässt sich in den Details ersetzen.</p>
-      <h4>Emulatoren (freiwillig)</h4>
-      <p class="meta">Spiele auch ohne Ultimate auf dem Rechner starten, etwa mit VICE (x64sc), Denise oder C64EMUL8R. Für C16 und Plus/4 nimmt Breadbin das Programm xplus4, das zu VICE gehört. Amiga-Spiele starten in Amiberry, WinUAE, FS-UAE oder vAmiga. Breadbin legt dafür eine Kopie im Datenordner ab; was ein Spiel auf seine Diskette speichert, bleibt dort erhalten. Jeder Emulator erscheint in den Details als eigener Eintrag in der Geräteauswahl.</p>
+      </section>
+      <section role="tabpanel" id="panel-emulators" data-panel="emulators" aria-labelledby="tab-emulators" hidden>
+      <p class="meta">Spiele auch ohne Ultimate auf dem Rechner starten, etwa mit VICE (x64sc), Denise oder C64EMUL8R. Für C16 und Plus/4 nimmt Breadbin das Programm xplus4, für den VC20 xvic; beide gehören zu VICE. Amiga-Spiele starten in Amiberry, WinUAE, FS-UAE oder vAmiga. Breadbin legt dafür eine Kopie im Datenordner ab; was ein Spiel auf seine Diskette speichert, bleibt dort erhalten. Jeder Emulator erscheint in den Details als eigener Eintrag in der Geräteauswahl.</p>
       <div id="emu-list"></div>
       <div class="emu-buttons">
         <button type="button" id="btn-emu-find">Emulatoren suchen</button>
         <button type="button" id="btn-emu-add">Emulator hinzufügen</button>
       </div>
+      <p class="meta">{file} steht für die Spieldatei. Die Vorgabe passt für VICE, Denise und C64EMUL8R; bei Spielen mit mehreren Disketten bekommt VICE eine Wechselliste (nächste Diskette: „Fliplist“ im VICE-Menü, meist Alt+N).</p>
+      <h4>Amiga</h4>
       <label>Kickstart-Ordner (nur Amiga)
         <span class="emu-line"><input id="kickstart-dir" autocomplete="off" spellcheck="false"><button type="button" id="btn-kickstart">Auswählen …</button></span></label>
       <p class="meta">Freiwillig: Liegen dort Kickstart-ROMs, wählt Breadbin das passende zum Modell des Spiels. Ohne Ordner nimmt der Emulator seine eigenen. Breadbin liefert keine ROMs mit. vAmiga nutzt den Ordner nicht.</p>
-      <p class="meta">{file} steht für die Spieldatei. Die Vorgabe passt für VICE, Denise und C64EMUL8R; bei Spielen mit mehreren Disketten bekommt VICE eine Wechselliste (nächste Diskette: „Fliplist“ im VICE-Menü, meist Alt+N).</p>
-      <h4>SID-Musik (freiwillig)</h4>
+      </section>
+      <section role="tabpanel" id="panel-sid" data-panel="sid" aria-labelledby="tab-sid" hidden>
       <p class="meta">SIDs liest Breadbin nur aus Quellen, bei denen im Menü ⋯ „SID-Musik einlesen“ eingeschaltet ist. Sie stehen in einer eigenen Datei, nur auf diesem Rechner, und werden nie eingesandt. Songlängen und STIL liest Breadbin aus einer gescannten HVSC selbst; hier lassen sich die Dateien auch von Hand wählen.</p>
       <div class="sid-doc" data-kind="lengths">
         <div><strong>Songlängen</strong> <span class="meta">(Songlengths.md5)</span><div class="meta sid-doc-path"></div></div>
@@ -183,7 +200,8 @@
         <button type="button" id="btn-sid-reload" title="Songlängen und STIL neu einlesen (gewählte Dateien, sonst aus einer gescannten HVSC)">Neu einlesen</button>
         <span id="sid-docs-state" class="meta"></span>
       </div>
-      <h4>ScreenScraper (freiwillig)</h4>
+      </section>
+      <section role="tabpanel" id="panel-screenscraper" data-panel="screenscraper" aria-labelledby="tab-screenscraper" hidden>
       <p class="meta">
         Zusätzliche Beschreibungen, Genres und Bilder von ScreenScraper.fr. Dafür brauchst du ein
         kostenloses Benutzerkonto: <a href="#" data-url="https://www.screenscraper.fr/membreinscription.php">dort registrieren</a>.
@@ -217,9 +235,11 @@
         <label>devpassword <input id="ss-devpassword" type="password" autocomplete="off"></label>
         <p class="meta">Programmname bei der Beantragung: <code id="ss-softname"></code></p>
       </fieldset>
+      <div class="emu-buttons"><button type="button" id="ss-test">Zugang prüfen</button></div>
+      </section>
+      </div>
       <p id="ss-result" class="meta"></p>
       <div class="dialog-buttons">
-        <button type="button" id="ss-test">Zugang prüfen</button>
         <span class="spacer"></span>
         <button type="button" id="ss-close">Schließen</button>
         <button type="button" id="ss-save" class="primary">Speichern</button>
@@ -562,14 +582,12 @@
         <img src="icon.png" alt="" width="72" height="72">
         <div>
           <h3>Breadbin</h3>
-          <div class="meta">C64 Game Library · <span translate="no">Version <span id="about-version"></span></span></div>
+          <div class="meta">Commodore Game Library · <span translate="no">Version <span id="about-version"></span></span></div>
           <div class="about-update"><button type="button" class="small" id="about-update">Nach neuer Fassung suchen</button>
             <span id="about-update-msg" class="meta" aria-live="polite"></span></div>
         </div>
       </div>
-      <p>Breadbin erfasst C64-Spiele aus Ordnern, Netzlaufwerken und von Ultimate-Geräten, zeigt, was wo liegt,
-        holt Beschreibungen und Bilder und startet Spiele auf einem Ultimate 64, einem C64 Ultimate oder einem
-        1541 Ultimate II+. Der Name kommt vom Spitznamen des ersten C64-Gehäuses: „Brotkasten“.</p>
+      <p>Breadbin erfasst Spiele für C64, C16/Plus4, VC20 und Amiga aus Ordnern, Netzlaufwerken und von Ultimate-Geräten, zeigt, was wo liegt, holt Beschreibungen und Bilder und startet die Spiele: C64-Spiele auf Ultimate, BMC64, BMX und TeensyROM, C16/Plus4 und VC20 auf BMC64, alle Systeme im Emulator. Der Name kommt vom Spitznamen des ersten C64-Gehäuses: „Brotkasten“.</p>
       <details class="about-versions">
         <summary>Versionsverlauf</summary>
         <div id="about-versions"></div>
@@ -586,8 +604,8 @@
           – es werden keine Daten von dort übernommen.</li>
         <li>Gebaut mit <a href="#" data-url="https://tauri.app">Tauri</a> und Rust; Datenbank SQLite (rusqlite),
           dazu ureq, zip, image, keyring und weitere freie Bibliotheken.</li>
-        <li>Ultimate 64, C64 Ultimate und 1541 Ultimate II+ sind Produkte von Gideon's Logic; „Commodore 64“ ist
-          eine Marke ihrer jeweiligen Inhaber. Breadbin ist mit keinem davon verbunden.</li>
+        <li>Ultimate 64, C64 Ultimate und 1541 Ultimate II+ sind Produkte von Gideon's Logic; „Commodore 64“ und „Amiga“ sind
+          Marken ihrer jeweiligen Inhaber. Breadbin ist mit keinem davon verbunden.</li>
       </ul>
       <p class="meta">© 2026 <a href="#" data-url="https://8bitcavern.de">8bitcavern.de</a> – Projektseite, Neuigkeiten und weitere C64-Projekte</p>
       <p class="meta">Kontakt: <a href="#" data-url="mailto:breadbin@8bitcavern.de" class="selectable" translate="no">breadbin@8bitcavern.de</a></p>

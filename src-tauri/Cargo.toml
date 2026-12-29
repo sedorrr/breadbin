@@ -3,7 +3,7 @@ name = "breadbin"
 version = "0.10.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
-description = "Verwaltet C64-Spiele aus lokalen Ordnern, Netzlaufwerken und Ultimate-Geräten"
+description = "Verwaltet Spiele für C64, C16/Plus4, VC20 und Amiga aus lokalen Ordnern, Netzlaufwerken und Ultimate-Geräten"
 homepage = "https://8bitcavern.de"
 
 [dependencies]

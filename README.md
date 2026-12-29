@@ -1,19 +1,18 @@
-# Breadbin – C64 Game Library
+# Breadbin – Commodore Game Library
 
 *Deutsch: [README.de.md](README.de.md)*
 
 A project by [8bitcavern.de](https://8bitcavern.de). Contact: breadbin@8bitcavern.de
 
-Breadbin is a free desktop app for Windows, macOS and Linux that keeps track of your Commodore 64
-games: it catalogs local folders, network drives and the USB sticks of Ultimate devices, shows what
+Breadbin is a free desktop app for Windows, macOS and Linux that keeps track of your games for the
+C64, C16/Plus4, VIC-20 and Amiga: it catalogs local folders, network drives and the USB sticks of Ultimate devices, shows what
 is stored where, adds descriptions and pictures, and starts games directly on an Ultimate 64,
-a C64 Ultimate, a 1541 Ultimate II+ or BMC64 on a Raspberry Pi.
+a C64 Ultimate, a 1541 Ultimate II+, BMC64 on a Raspberry Pi or in an emulator.
 
 The app speaks English and German (following the system language, switchable in the settings) and
 has a built-in manual (“?” button or F1).
 
-The C64 comes first, but Breadbin also manages games for the **C16/Plus4, VIC-20 and Amiga** (since 0.10.0): C16/Plus4 and
-VIC-20 launch in VICE or on BMC64, the Amiga in Amiberry, WinUAE, FS-UAE or vAmiga with your own Kickstart ROMs.
+The **C16/Plus4, VIC-20 and Amiga** are supported since 0.10.0: C16/Plus4 and VIC-20 launch in VICE or on BMC64, the Amiga in Amiberry, WinUAE, FS-UAE or vAmiga with your own Kickstart ROMs.
 
 ## Works with
 

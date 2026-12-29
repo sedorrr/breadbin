@@ -1,4 +1,4 @@
-//! Kern von Breadbin (C64 Game Library): Formate, Scanner und Datenbank – ohne Oberfläche.
+//! Kern von Breadbin (Commodore Game Library): Formate, Scanner und Datenbank – ohne Oberfläche.
 
 pub mod adf;
 pub mod amiga;

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Breadbin – C64-Spielesammlung</title>
-<meta name="description" content="Breadbin katalogisiert C64-Spiele von Festplatte, Netzlaufwerk und Ultimate-Stick, ergänzt Beschreibungen und Bilder und startet sie auf echter Hardware. Frei für Windows, macOS und Linux.">
+<title>Breadbin – Spielesammlung für C64, C16/Plus4, VC20 und Amiga</title>
+<meta name="description" content="Breadbin katalogisiert Spiele für C64, C16/Plus4, VC20 und Amiga von Festplatte, Netzlaufwerk und Ultimate-Stick, ergänzt Beschreibungen und Bilder und startet sie auf echter Hardware oder im Emulator. Frei für Windows, macOS und Linux.">
 <link rel="icon" href="bilder/icon.png">
 <style>
   /* Alternative mit mehr Inszenierung: Startbildschirm im Monitor, Fortschritt beim Scrollen, Bildwechsel.
@@ -177,7 +177,7 @@
 <div class="wrap stage">
   <div>
     <h1 data-t="h1">LOAD"*",8,1 <em>war gestern.</em></h1>
-    <p class="lede" data-t="lede">Breadbin sortiert deine C64-Sammlung, beschreibt jedes Spiel und startet es mit einem Klick auf deinem Ultimate 64, C64 Ultimate, Raspberry Pi oder im Emulator – Disketten, Module, Cracks, alles an einem Ort.</p>
+    <p class="lede" data-t="lede">Breadbin sortiert deine Spiele für C64, C16/Plus4, VC20 und Amiga, beschreibt sie und startet sie mit einem Klick auf Ultimate 64, C64 Ultimate, Raspberry Pi oder im Emulator – Disketten, Module, Cracks, alles an einem Ort.</p>
     <div class="cta">
       <a class="btn primary" href="#download" data-t="cta1">Kostenlos laden</a>
       <a class="btn" href="https://breadbindb.8bitcavern.de/" data-t="cta2">Gemeinschaftsdaten</a>
@@ -280,7 +280,7 @@
   <div class="neu reveal" id="neu" hidden></div>
   <details class="reveal"><summary data-t="q1">Warum warnt mein System beim ersten Start?</summary><p data-t="a1">Die Pakete sind nicht mit einem bezahlten Zertifikat signiert. macOS: Meldung mit „Fertig“ schließen, dann Systemeinstellungen → Datenschutz &amp; Sicherheit → „Dennoch öffnen“ und den Zugriff aufs lokale Netzwerk erlauben. Windows: „Weitere Informationen“ → „Trotzdem ausführen“.</p></details>
   <details class="reveal"><summary data-t="q5">Läuft Breadbin unter Windows 7 oder 8?</summary><p data-t="a5">Nein. Breadbin braucht Windows 10 oder 11 (64 Bit), weil die Oberfläche auf Microsofts WebView2 läuft, das es für Windows 7 und 8 seit 2023 nicht mehr gibt. Fehlermeldungen wie „ProcessPrng“ oder „PackageIdFromFullName“ beim Start bedeuten genau das.</p></details>
-  <details class="reveal"><summary data-t="q2">Brauche ich ein Ultimate-Gerät?</summary><p data-t="a2">Nein. Katalog, Beschreibungen, Listen und Gemeinschaftsdaten funktionieren ohne Gerät. Zum Starten genügt auch ein Emulator wie VICE; auf echter Hardware brauchst du einen Ultimate, BMC64, BMX oder TeensyROM im Netz.</p></details>
+  <details class="reveal"><summary data-t="q2">Brauche ich ein Ultimate-Gerät?</summary><p data-t="a2">Nein. Katalog, Beschreibungen, Listen und Gemeinschaftsdaten funktionieren ohne Gerät. Zum Starten genügt auch ein Emulator wie VICE oder Amiberry; Amiga-Spiele starten nur im Emulator. Für C64-Spiele auf echter Hardware brauchst du einen Ultimate, BMC64, BMX oder TeensyROM im Netz.</p></details>
   <details class="reveal"><summary data-t="q3">Woher kommen Beschreibungen und Bilder?</summary><p data-t="a3">Aus deinen eigenen Angaben, den Gemeinschaftsdaten und – wenn du willst – von ScreenScraper.fr mit eigenem Konto. ScreenScraper-Inhalte bleiben bei dir und werden nie weitergegeben.</p></details>
   <details class="reveal"><summary data-t="q4">Zählt Breadbin, wer es nutzt?</summary><p data-t="a4">Nur anonym: Die App prüft höchstens einmal am Tag, ob es eine neue Fassung gibt. Der Server zählt diese Abrufe je Tag und Version, dazu die Downloads der Pakete. IP-Adressen werden nicht gespeichert, nur Tageszahlen; es gibt keine Kennung je Installation und keine Cookies.</p></details>
   <p class="reveal" data-t="faqmore">Mehr Fragen? Die ausführliche <a href="anleitung/">Anleitung</a> ist dieselbe wie in der App.</p>
@@ -297,7 +297,7 @@
 const EN = {
   n1: "How it works", n2: "Features", n3: "Community", n4: "Download", n5: "Manual",
   h1: 'LOAD"*",8,1 <em>is history.</em>',
-  lede: "Breadbin sorts your C64 collection, describes every game and starts it with one click on your Ultimate 64, C64 Ultimate, Raspberry Pi or in an emulator – disks, cartridges, cracks, all in one place.",
+  lede: "Breadbin sorts your games for the C64, C16/Plus4, VIC-20 and Amiga, describes them and starts them with one click on your Ultimate 64, C64 Ultimate, Raspberry Pi or in an emulator – disks, cartridges, cracks, all in one place.",
   cta1: "Download for free", cta2: "Community data", f1: "files in 80 s", f2: "formats", f3: "operating systems",
   "a-h": "Three steps from hard disk to screen", "a-sub": "No command line, no hunting through folders. Breadbin remembers where everything is – even on the stick inside the device.",
   s1h: "Add folders", s1p: "Hard disk, network drive or the Ultimate's USB stick. ZIP archives are read too; identical files count once.",
@@ -322,7 +322,7 @@ const EN = {
   o1: "Universal for Apple Silicon and Intel, macOS 11 or later.", o2: "Windows 10 and 11, 64-bit. Portable as ZIP for a USB stick.", o3: "AppImage for all distributions, plus deb and rpm.",
   q1: "Why does my system warn on first start?", a1: "The packages are not signed with a paid certificate. macOS: close the message with “Done”, then System Settings → Privacy & Security → “Open Anyway”, and allow local network access. Windows: “More info” → “Run anyway”.",
   q5: "Does Breadbin run on Windows 7 or 8?", a5: "No. Breadbin needs Windows 10 or 11 (64-bit), because its interface runs on Microsoft's WebView2, which is no longer available for Windows 7 and 8 since 2023. Error messages such as “ProcessPrng” or “PackageIdFromFullName” at start mean exactly that.",
-  q2: "Do I need an Ultimate device?", a2: "No. Catalog, descriptions, lists and community data work without a device. An emulator such as VICE is enough for launching; on real hardware you need an Ultimate, BMC64, BMX or TeensyROM on the network.",
+  q2: "Do I need an Ultimate device?", a2: "No. Catalog, descriptions, lists and community data work without a device. An emulator such as VICE or Amiberry is enough for launching; Amiga games only launch in an emulator. For C64 games on real hardware you need an Ultimate, BMC64, BMX or TeensyROM on the network.",
   q3: "Where do descriptions and pictures come from?", a3: "From your own details, the community data and – if you want – ScreenScraper.fr with your own account. ScreenScraper content stays with you and is never passed on.",
   q4: "Does Breadbin count who uses it?", a4: "Only anonymously: the app checks at most once a day whether there is a new version. The server counts these requests per day and version, plus package downloads. IP addresses are not stored, only daily totals; there is no per-installation ID and no cookies.",
   faqmore: "More questions? The full <a href=\"anleitung/\">manual</a> is the same as in the app.",

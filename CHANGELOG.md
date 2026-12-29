@@ -35,6 +35,8 @@ English first, German below each version. / Englisch zuerst, Deutsch jeweils dar
   mehr ab.
 - Restoring a backup: choose whether to keep this computer's devices or take the device list from the backup. / Sicherung
   zurückspielen: Du wählst, ob die Geräte dieses Rechners bleiben oder die Geräteliste aus der Sicherung kommt.
+- Settings sorted into tabs: General, Details, Emulators, SID music, ScreenScraper. / Einstellungen in Tabs sortiert:
+  Allgemein, Angaben, Emulatoren, SID-Musik, ScreenScraper.
 - Tidier filter row; the web link no longer covers the number in the English sidebar. / Ruhigere Filterzeile; der
   Web-Link verdeckt in der englischen Seitenleiste die Zahl nicht mehr.
 
